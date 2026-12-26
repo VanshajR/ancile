@@ -1,0 +1,8 @@
+{
+  "name": "@ancile/bot",
+  "version": "0.0.1",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "dependencies": { "@ancile/core": "*", "@ancile/db": "*", "discord.js": "^14.29.0", "zod": "^4.6.7" }
+}

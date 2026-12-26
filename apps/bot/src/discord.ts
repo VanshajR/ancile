@@ -1,0 +1,108 @@
+import type { MemberFacts, RoleFacts } from "@ancile/core";
+import type { Case, Store } from "@ancile/db";
+import {
+  DiscordAPIError, EmbedBuilder, escapeMarkdown, RESTJSONErrorCodes,
+  type ChatInputCommandInteraction, type Client, type Guild, type GuildMember, type PermissionsBitField,
+} from "discord.js";
+import type { MemberPort } from "./actions.ts";
+import type { BanPort } from "./tempbans.ts";
+
+export type Command = ChatInputCommandInteraction<"cached">;
+
+export const isApiError = (e: unknown, ...codes: number[]) => e instanceof DiscordAPIError && codes.includes(Number(e.code));
+
+/** A 4xx answer means nothing was done. A timeout or a 5xx leaves it open. */
+export const refused = (e: unknown) => e instanceof DiscordAPIError && e.status >= 400 && e.status < 500;
+
+export function factsOf(m: GuildMember, permissions: Readonly<PermissionsBitField> = m.permissions): MemberFacts {
+  return { id: m.id, isOwner: m.guild.ownerId === m.id, topRole: m.roles.highest.position, permissions: permissions.bitfield };
+}
+
+/** Asked fresh from Discord: a cached role list could let someone act on a person who was just promoted. */
+export async function findMember(guild: Guild, userId: string): Promise<GuildMember | null> {
+  try {
+    return await guild.members.fetch({ user: userId, force: true });
+  } catch (e) {
+    if (isApiError(e, RESTJSONErrorCodes.UnknownMember, RESTJSONErrorCodes.UnknownUser)) return null;
+    throw e;
+  }
+}
+
+export const roleFacts = (guild: Guild): RoleFacts[] =>
+  guild.roles.cache.map((r) => ({
+    id: r.id, name: r.name, position: r.position, permissions: r.permissions.bitfield, isEveryone: r.id === guild.id, botId: r.tags?.botId ?? null,
+  }));
+
+const COLOURS: Partial<Record<Case["kind"], number>> = { warn: 0xe0a030, timeout: 0xe07b30, kick: 0xd9534f, ban: 0xb52b27 };
+const TITLES: Record<Case["kind"], string> = {
+  warn: "Warning", timeout: "Timeout", untimeout: "Timeout removed", kick: "Kick", ban: "Ban", unban: "Unban",
+  purge: "Messages deleted", slowmode: "Slow mode", lock: "Channel locked", unlock: "Channel unlocked",
+};
+export const caseTitle = (c: Pick<Case, "kind">) => TITLES[c.kind];
+
+export function caseEmbed(c: Case): EmbedBuilder {
+  const e = new EmbedBuilder()
+    .setTitle(`${caseTitle(c)} | Case #${c.number}`)
+    .setColor(COLOURS[c.kind] ?? 0x5b7f95)
+    .setTimestamp(c.createdAt);
+  if (c.targetId) e.addFields({ name: "Member", value: `<@${c.targetId}>\n\`${c.targetId}\``, inline: true });
+  if (c.channelId) e.addFields({ name: "Channel", value: `<#${c.channelId}>`, inline: true });
+  e.addFields({ name: "By", value: `<@${c.staffId}>`, inline: true });
+  if (c.detail) e.addFields({ name: "Details", value: c.detail, inline: true });
+  if (c.status !== "done") e.addFields({ name: "Status", value: c.status === "failed" ? "Failed, nothing was changed" : "Not confirmed: Discord did not answer", inline: true });
+  e.addFields({ name: "Reason", value: escapeMarkdown(c.reason).slice(0, 1024) });
+  return e;
+}
+
+/** True when it was posted, or when no log channel is set. */
+export async function postCase(guild: Guild, store: Store, c: Case): Promise<boolean> {
+  const id = store.settings(guild.id).logChannelId;
+  if (!id) return true;
+  try {
+    const channel = await guild.channels.fetch(id);
+    if (!channel?.isTextBased()) return false;
+    await channel.send({ embeds: [caseEmbed(c)] });
+    return true;
+  } catch (e) {
+    console.error(`Couldn't post in the log channel of server ${guild.id}:`, e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
+export function memberPort(guild: Guild, store: Store): MemberPort {
+  return {
+    async dm(userId, text) {
+      const sent = await guild.client.users.send(userId, { content: text.slice(0, 2000) }).catch(() => null);
+      return sent && { retract: async () => void (await sent.delete()) };
+    },
+    timeout: async (id, ms, reason) => void (await guild.members.edit(id, { communicationDisabledUntil: ms === null ? null : Date.now() + ms, reason })),
+    kick: async (id, reason) => void (await guild.members.kick(id, reason)),
+    ban: async (id, deleteMessageSeconds, reason) => void (await guild.bans.create(id, { deleteMessageSeconds, reason })),
+    unban: async (id, reason) => void (await guild.bans.remove(id, reason)),
+    refused,
+    log: (c) => postCase(guild, store, c),
+  };
+}
+
+export function banPort(client: Client<true>, store: Store): BanPort {
+  // A server that is down for the moment isn't in the cache either, so this is retried, not dropped.
+  const guildOf = (id: string) => {
+    const g = client.guilds.cache.get(id);
+    if (!g?.available) throw new Error("server not reachable");
+    return g;
+  };
+  return {
+    botId: client.user.id,
+    async banReason(guildId, userId) {
+      try {
+        return (await guildOf(guildId).bans.fetch({ user: userId, force: true })).reason ?? "";
+      } catch (e) {
+        if (isApiError(e, RESTJSONErrorCodes.UnknownBan)) return null;
+        throw e;
+      }
+    },
+    unban: async (guildId, userId, reason) => void (await guildOf(guildId).bans.remove(userId, reason)),
+    refused,
+    log: async (c) => postCase(guildOf(c.guildId), store, c),
+  };
+}
