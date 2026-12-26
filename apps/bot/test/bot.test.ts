@@ -30,6 +30,8 @@ function setup(o: { fail?: Error; dm?: boolean; log?: boolean } = {}) {
     kick: () => step("kick"),
     ban: (_id, _s, why) => step(`ban ${why}`),
     unban: () => step("unban"),
+    quarantine: () => step("quarantine"),
+    release: () => step("release"),
     refused: (e) => e === REFUSED,
     log: async (c) => (steps.push(`log ${c.status}`), o.log ?? true),
   };
@@ -112,11 +114,11 @@ test("temporary bans: ours are lifted, others are left alone, failures are retri
 });
 
 test("commands are valid for Discord, server-only, and staff ones are hidden from members", () => {
-  assert.equal(commands.size, 14);
+  assert.equal(commands.size, 27);
   for (const c of commands.values()) {
     const j = c.data.toJSON() as { name: string; contexts?: number[]; default_member_permissions?: string | null };
     assert.deepEqual(j.contexts, [0], j.name);
-    if (j.name !== "about") assert.ok(BigInt(j.default_member_permissions ?? "0") > 0n, j.name);
+    if (!["about", "why", "privacy"].includes(j.name)) assert.ok(BigInt(j.default_member_permissions ?? "0") > 0n, j.name);
   }
   assert.doesNotMatch(JSON.stringify([...commands.values()].map((c) => c.data.toJSON())), /\u2014/);
 });

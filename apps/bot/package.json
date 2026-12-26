@@ -4,5 +4,5 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "dependencies": { "@ancile/core": "*", "@ancile/db": "*", "discord.js": "^14.29.0", "zod": "^4.6.7" }
+  "dependencies": { "@ancile/ai": "*", "@ancile/core": "*", "@ancile/db": "*", "discord.js": "^14.29.0", "zod": "^4.6.7" }
 }

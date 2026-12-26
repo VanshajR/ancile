@@ -1,7 +1,7 @@
-import type { MemberFacts, RoleFacts } from "@ancile/core";
+import { MAX_TIMEOUT_MS, type MemberFacts, type RoleFacts } from "@ancile/core";
 import type { Case, Store } from "@ancile/db";
 import {
-  DiscordAPIError, EmbedBuilder, escapeMarkdown, RESTJSONErrorCodes,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, escapeMarkdown, RESTJSONErrorCodes,
   type ChatInputCommandInteraction, type Client, type Guild, type GuildMember, type PermissionsBitField,
 } from "discord.js";
 import type { MemberPort } from "./actions.ts";
@@ -33,10 +33,11 @@ export const roleFacts = (guild: Guild): RoleFacts[] =>
     id: r.id, name: r.name, position: r.position, permissions: r.permissions.bitfield, isEveryone: r.id === guild.id, botId: r.tags?.botId ?? null,
   }));
 
-const COLOURS: Partial<Record<Case["kind"], number>> = { warn: 0xe0a030, timeout: 0xe07b30, kick: 0xd9534f, ban: 0xb52b27 };
+const COLOURS: Partial<Record<Case["kind"], number>> = { warn: 0xe0a030, timeout: 0xe07b30, kick: 0xd9534f, ban: 0xb52b27, quarantine: 0xb52b27, incident: 0xb52b27 };
 const TITLES: Record<Case["kind"], string> = {
   warn: "Warning", timeout: "Timeout", untimeout: "Timeout removed", kick: "Kick", ban: "Ban", unban: "Unban",
   purge: "Messages deleted", slowmode: "Slow mode", lock: "Channel locked", unlock: "Channel unlocked",
+  quarantine: "Quarantine", release: "Released from quarantine", incident: "Attack stopped", operator: "Done on request", delete: "Message removed",
 };
 export const caseTitle = (c: Pick<Case, "kind">) => TITLES[c.kind];
 
@@ -71,14 +72,32 @@ export async function postCase(guild: Guild, store: Store, c: Case): Promise<boo
 
 export function memberPort(guild: Guild, store: Store): MemberPort {
   return {
-    async dm(userId, text) {
-      const sent = await guild.client.users.send(userId, { content: text.slice(0, 2000) }).catch(() => null);
+    async dm(userId, text, caseNumber) {
+      const appeal = new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`appeal:${guild.id}:${caseNumber}`).setLabel("Appeal").setStyle(ButtonStyle.Secondary));
+      const sent = await guild.client.users.send(userId, { content: text.slice(0, 2000), components: [appeal] }).catch(() => null);
       return sent && { retract: async () => void (await sent.delete()) };
     },
     timeout: async (id, ms, reason) => void (await guild.members.edit(id, { communicationDisabledUntil: ms === null ? null : Date.now() + ms, reason })),
     kick: async (id, reason) => void (await guild.members.kick(id, reason)),
     ban: async (id, deleteMessageSeconds, reason) => void (await guild.bans.create(id, { deleteMessageSeconds, reason })),
     unban: async (id, reason) => void (await guild.bans.remove(id, reason)),
+    async quarantine(id, reason) {
+      const m = await guild.members.fetch({ user: id, force: true });
+      const mine = guild.members.me!.roles.highest.position;
+      const off = m.roles.cache.filter((r) => r.id !== guild.id && !r.managed && r.position < mine);
+      store.saveQuarantine(guild.id, id, [...off.keys()]);
+      await m.roles.set(m.roles.cache.filter((r) => r.id !== guild.id && !off.has(r.id)), reason);
+      // Refused when a role we can't touch still gives them Administrator. The roles above are off either way.
+      await m.timeout(MAX_TIMEOUT_MS, reason).catch((e) => console.error(`Quarantine: couldn't time out ${id}:`, e instanceof Error ? e.message : e));
+    },
+    async release(id, reason) {
+      const m = await guild.members.fetch({ user: id, force: true });
+      const mine = guild.members.me!.roles.highest.position;
+      const back = (store.quarantine(guild.id, id) ?? []).filter((r) => (guild.roles.cache.get(r)?.position ?? Infinity) < mine);
+      if (back.length) await m.roles.add(back, reason);
+      await m.timeout(null, reason);
+      store.dropQuarantine(guild.id, id);
+    },
     refused,
     log: (c) => postCase(guild, store, c),
   };

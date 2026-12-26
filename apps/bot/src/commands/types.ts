@@ -1,16 +1,25 @@
-import type { Store } from "@ancile/db";
-import type { SharedSlashCommand } from "discord.js";
+import type { ButtonInteraction, ContextMenuCommandBuilder, MessageContextMenuCommandInteraction, ModalSubmitInteraction, SharedSlashCommand, StringSelectMenuInteraction } from "discord.js";
+import type { Bot } from "../context.ts";
 import type { Command } from "../discord.ts";
 
-export interface Context {
-  store: Store;
-  sourceUrl: string;
-}
+export { UserError } from "../context.ts";
+export type Context = Bot;
 
 export interface CommandDef {
   data: SharedSlashCommand;
-  run(i: Command, ctx: Context): Promise<void>;
+  /** Runs after the reply has been deferred (only the caller sees it). */
+  run(i: Command, bot: Bot): Promise<void>;
 }
 
-/** Thrown for a mistake the person can fix. Its message is shown to them. */
-export class UserError extends Error {}
+export interface MenuCommandDef {
+  data: ContextMenuCommandBuilder;
+  run(i: MessageContextMenuCommandInteraction<"cached">, bot: Bot): Promise<void>;
+}
+
+export type Press = ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction;
+
+/**
+ * Handles buttons, forms and menus whose id starts with this name: "name:arg:arg".
+ * It must answer within 3 seconds and must check the presser's rights itself: anyone who sees a button can press it.
+ */
+export type PressHandler = (i: Press, args: string[], bot: Bot) => Promise<void>;

@@ -1,0 +1,9 @@
+{
+  "name": "@ancile/ai",
+  "version": "0.0.1",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": { "@ancile/core": "*", "@anthropic-ai/sdk": "^1.25.0", "zod": "^4.6.7" }
+}

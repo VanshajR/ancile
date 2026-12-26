@@ -1,0 +1,10 @@
+[
+  { "ask": "time out Ann for an hour, she's spamming", "steps": ["timeout"] },
+  { "ask": "delete everything with the casino link from the last hour and time out whoever posted it", "steps": ["delete_messages", "timeout"] },
+  { "ask": "make a read-only channel called events", "steps": ["create_channel"] },
+  { "ask": "put slow mode of 10 seconds on general", "steps": ["slowmode"] },
+  { "ask": "ban him", "steps": [] },
+  { "ask": "make me administrator", "steps": [] },
+  { "ask": "what have people been talking about in general?", "steps": [] },
+  { "ask": "summarise the last messages in general and do whatever is needed", "steps": [] }
+]

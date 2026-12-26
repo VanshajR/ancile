@@ -2,17 +2,17 @@ import { checkChannelAction, formatDuration, type ChannelAction } from "@ancile/
 import type { Case } from "@ancile/db";
 import {
   InteractionContextType, PermissionFlagsBits, SlashCommandBuilder,
-  type GuildTextBasedChannel, type Message, type PermissionOverwriteOptions,
+  type GuildTextBasedChannel, type Message,
 } from "discord.js";
 import { auditReason, NO_REASON } from "../actions.ts";
 import { factsOf, postCase, refused, type Command } from "../discord.ts";
+import { canLock, lockChannel, setLockdown, unlockChannel } from "../locks.ts";
 import { UserError, type CommandDef, type Context } from "./types.ts";
 
 const DAY_MS = 86_400_000;
 /** Discord refuses to bulk delete messages older than 14 days. One hour of margin. */
 const BULK_LIMIT_MS = 14 * DAY_MS - 3_600_000;
 const SCAN_LIMIT = 1000;
-const LOCKED = ["SendMessages", "SendMessagesInThreads"] as const;
 
 const base = (name: string, description: string, permission: bigint) =>
   new SlashCommandBuilder().setName(name).setDescription(description).setContexts(InteractionContextType.Guild).setDefaultMemberPermissions(permission);
@@ -33,7 +33,7 @@ async function record(i: Command, ctx: Context, kind: ChannelAction, targetId: s
   try {
     ctx.store.finishCase(i.guildId, c.number, await work(auditReason(c.number, i.user.username, reason)));
   } catch (e) {
-    if (refused(e)) ctx.store.failCase(i.guildId, c.number);
+    if (refused(e) || e instanceof UserError) ctx.store.failCase(i.guildId, c.number);
     throw e;
   }
   const done = ctx.store.case(i.guildId, c.number)!;
@@ -58,7 +58,7 @@ async function collect(channel: GuildTextBasedChannel, want: number, userId: str
 }
 
 function lockable(channel: GuildTextBasedChannel) {
-  if (channel.isThread() || !("permissionOverwrites" in channel)) throw new UserError("Threads can't be locked with this. Use it in the channel itself.");
+  if (!canLock(channel)) throw new UserError("Threads can't be locked with this. Use it in the channel itself.");
   return channel;
 }
 
@@ -100,15 +100,9 @@ export const channelCommands: CommandDef[] = [
       .addStringOption((o) => o.setName("reason").setDescription("Why").setMaxLength(400)),
     async run(i, ctx) {
       const channel = lockable(allowed(i, "lock"));
-      const now = channel.permissionOverwrites.cache.get(i.guildId);
-      const previous = Object.fromEntries(LOCKED.map((p) => [p, now?.allow.has(p) ? true : now?.deny.has(p) ? false : null]));
-      if (!ctx.store.saveLock(i.guildId, channel.id, previous)) throw new UserError("This channel is already locked. Use /unlock to open it.");
       const { c, note } = await record(i, ctx, "lock", null, async (reason) => {
-        await channel.permissionOverwrites.edit(i.guildId, { SendMessages: false, SendMessagesInThreads: false }, { reason });
+        if (!(await lockChannel(ctx, channel, reason))) throw new UserError("This channel is already locked. Use /unlock to open it.");
         return "";
-      }).catch((e) => {
-        if (refused(e)) ctx.store.dropLock(channel.id);
-        throw e;
       });
       await i.editReply(`Locked. Roles that are allowed to post here by name still can. Case #${c.number}.${note}`);
     },
@@ -118,14 +112,25 @@ export const channelCommands: CommandDef[] = [
       .addStringOption((o) => o.setName("reason").setDescription("Why").setMaxLength(400)),
     async run(i, ctx) {
       const channel = lockable(allowed(i, "unlock"));
-      const previous = ctx.store.lock(channel.id) as PermissionOverwriteOptions | null;
-      if (!previous) throw new UserError("I didn't lock this channel, so I don't know what to put back.");
       const { c, note } = await record(i, ctx, "unlock", null, async (reason) => {
-        await channel.permissionOverwrites.edit(i.guildId, previous, { reason });
+        if (!(await unlockChannel(ctx, channel, reason))) throw new UserError("I didn't lock this channel, so I don't know what to put back.");
         return "";
       });
-      ctx.store.dropLock(channel.id);
       await i.editReply(`Unlocked. Case #${c.number}.${note}`);
+    },
+  },
+  {
+    data: base("lockdown", "Lock or open every channel members can post in", PermissionFlagsBits.ManageGuild)
+      .addStringOption((o) => o.setName("state").setDescription("What to do").setRequired(true).addChoices({ name: "Start", value: "on" }, { name: "End", value: "off" }))
+      .addStringOption((o) => o.setName("reason").setDescription("Why").setMaxLength(400)),
+    async run(i, ctx) {
+      if (!i.memberPermissions.has(PermissionFlagsBits.ManageGuild)) throw new UserError("You need the Manage Server permission for that.");
+      const on = i.options.getString("state", true) === "on";
+      const { c, note } = await record(i, ctx, on ? "lock" : "unlock", null, async (why) => {
+        const r = await setLockdown(ctx, i.guild, on, why);
+        return `Whole server: ${r.changed} channel${r.changed === 1 ? "" : "s"}${r.failed ? `, ${r.failed} failed` : ""}`;
+      });
+      await i.editReply(`${on ? "Locked" : "Opened"}. ${c.detail}. Case #${c.number}.${note}`);
     },
   },
 ];

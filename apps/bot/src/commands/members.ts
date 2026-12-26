@@ -1,7 +1,8 @@
 import { MAX_TIMEOUT_MS, parseDuration, type MemberAction, type PermissionName } from "@ancile/core";
 import { InteractionContextType, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
-import { NO_REASON, pastTense, runMemberAction } from "../actions.ts";
-import { factsOf, findMember, memberPort, type Command } from "../discord.ts";
+import { NO_REASON, pastTense } from "../actions.ts";
+import type { Command } from "../discord.ts";
+import { moderate } from "../moderate.ts";
 import { UserError, type CommandDef, type Context } from "./types.ts";
 
 const DELETE_CHOICES = [
@@ -32,19 +33,7 @@ function lengthOf(text: string): number {
 
 async function act(i: Command, ctx: Context, action: MemberAction): Promise<void> {
   const user = i.options.getUser("user", true);
-  const [target, actor, bot] = await Promise.all([findMember(i.guild, user.id), findMember(i.guild, i.user.id), i.guild.members.fetchMe({ force: true })]);
-  if (!actor) throw new UserError("You're not in this server.");
-  const out = await runMemberAction(ctx.store, memberPort(i.guild, ctx.store), {
-    guildId: i.guildId,
-    guildName: i.guild.name,
-    staffName: i.user.username,
-    reason: i.options.getString("reason")?.trim() || NO_REASON,
-    action,
-    targetId: user.id,
-    actor: factsOf(actor),
-    bot: factsOf(bot),
-    target: target && factsOf(target),
-  });
+  const out = await moderate(ctx, i.guild, { by: i.member, targetId: user.id, action, reason: i.options.getString("reason")?.trim() || NO_REASON });
   if (!out.ok) throw new UserError(out.why);
   const length = out.case.detail ? ` (${out.case.detail.toLowerCase()})` : "";
   await i.editReply([`<@${user.id}> was ${pastTense(action.kind)}${length}. Case #${out.case.number}.`, ...out.notes].join("\n"));
@@ -88,5 +77,13 @@ export const memberCommands: CommandDef[] = [
   {
     data: withReason(base("unban", "Lift a ban", "BanMembers")),
     run: (i, ctx) => act(i, ctx, { kind: "unban" }),
+  },
+  {
+    data: withReason(base("quarantine", "Take all roles from a member and time them out. Can be undone.", "ManageRoles")),
+    run: (i, ctx) => act(i, ctx, { kind: "quarantine" }),
+  },
+  {
+    data: withReason(base("release", "End a quarantine and give the roles back", "ManageRoles")),
+    run: (i, ctx) => act(i, ctx, { kind: "release" }),
   },
 ];

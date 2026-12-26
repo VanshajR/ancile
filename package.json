@@ -5,13 +5,23 @@
   "description": "Self-hosted moderation and security bot for Discord",
   "license": "AGPL-3.0-only",
   "type": "module",
-  "engines": { "node": ">=24" },
-  "workspaces": ["packages/*", "apps/*"],
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "start": "node --env-file-if-exists=.env apps/bot/src/index.ts",
     "dev": "node --watch --env-file-if-exists=.env apps/bot/src/index.ts",
     "test": "node --test \"packages/*/test/*.test.ts\" \"apps/*/test/*.test.ts\"",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "inspector": "node --env-file-if-exists=.env.inspector apps/inspector/src/index.ts",
+    "eval": "node --env-file-if-exists=.env evals/run.ts"
   },
-  "devDependencies": { "@types/node": "^26.6.12", "typescript": "^7.1.2" }
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
 }

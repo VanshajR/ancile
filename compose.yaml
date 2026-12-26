@@ -1,16 +1,38 @@
 services:
   bot:
-    build: .
+    build: { context: ., target: bot }
     restart: unless-stopped
     init: true
     env_file: .env
     environment:
       DATABASE_PATH: /data/ancile.db
+      # Put an empty INSPECTOR_URL= in .env to run without the inspector.
+      INSPECTOR_URL: ${INSPECTOR_URL-http://inspector:8787}
     volumes:
       - ancile-data:/data
+    networks: [default, inspect]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+  # Opens links and files from strangers, so it is kept apart: it only knows the secret the bot calls it with.
+  inspector:
+    build: { context: ., target: inspector }
+    restart: unless-stopped
+    init: true
+    environment:
+      INSPECTOR_SECRET: ${INSPECTOR_SECRET:?Set INSPECTOR_SECRET in .env to any 16 or more random characters}
+      NSFW_MODEL: ${NSFW_MODEL-MobileNetV2Mid}
+    networks: [inspect]
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1500m
+    pids_limit: 200
+
+networks:
+  inspect:
 
 volumes:
   ancile-data:

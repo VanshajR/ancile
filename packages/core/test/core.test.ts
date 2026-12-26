@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { PermissionFlagsBits as P } from "discord-api-types/v10";
 import { auditServer, BOT_NEEDS, checkChannelAction, checkMemberAction, formatDuration, parseDuration, settingsSchema, type MemberAction, type MemberFacts, type RoleFacts } from "../src/index.ts";
 
-const ALL_MOD = P.ModerateMembers | P.KickMembers | P.BanMembers;
+const ALL_MOD = P.ManageRoles | P.ModerateMembers | P.KickMembers | P.BanMembers;
 const who = (id: string, topRole: number, permissions = 0n, isOwner = false): MemberFacts => ({ id, topRole, permissions, isOwner });
 const bot = who("bot", 50, ALL_MOD);
 const mod = who("mod", 20, ALL_MOD);
@@ -16,6 +16,7 @@ const why = (v: ReturnType<typeof check>) => (v.ok ? "allowed" : v.why);
 
 const ACTIONS: MemberAction[] = [
   { kind: "warn" }, { kind: "timeout", ms: 60_000 }, { kind: "untimeout" }, { kind: "kick" }, { kind: "ban", ms: null, deleteSeconds: 0 }, { kind: "unban" },
+  { kind: "quarantine" }, { kind: "release" },
 ];
 
 for (const a of ACTIONS) {
@@ -75,7 +76,8 @@ test("durations", () => {
 });
 
 test("settings: defaults fill gaps, a bad channel is refused", () => {
-  assert.deepEqual(settingsSchema.parse({}), { logChannelId: null, dmMembers: true });
+  const s = settingsSchema.parse({ raid: { action: "ban" } });
+  assert.deepEqual([s.logChannelId, s.raid.action, s.raid.enabled, s.ai.mode], [null, "ban", true, "suggest"]);
   assert.throws(() => settingsSchema.parse({ logChannelId: "general" }));
 });
 

@@ -27,6 +27,7 @@ export interface Finding {
 export const BOT_NEEDS: PermissionName[] = [
   "ViewChannel", "SendMessages", "EmbedLinks", "ReadMessageHistory", "ManageMessages",
   "ManageChannels", "ManageRoles", "ModerateMembers", "KickMembers", "BanMembers",
+  "ManageGuild", "ManageWebhooks", "ManageGuildExpressions", "ViewAuditLog", "AddReactions", "AttachFiles",
 ];
 
 const DANGEROUS: PermissionName[] = [

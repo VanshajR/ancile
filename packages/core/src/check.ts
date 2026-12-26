@@ -8,10 +8,14 @@ export type MemberAction =
   | { kind: "untimeout" }
   | { kind: "kick" }
   | { kind: "ban"; ms: number | null; deleteSeconds: number }
-  | { kind: "unban" };
+  | { kind: "unban" }
+  /** All roles off and a long timeout, with the roles kept so they can be given back. */
+  | { kind: "quarantine" }
+  | { kind: "release" };
 
 export type ChannelAction = "purge" | "slowmode" | "lock" | "unlock";
-export type ActionKind = MemberAction["kind"] | ChannelAction;
+/** "incident" is a raid or nuke that was stopped, "operator" a request in plain words. */
+export type ActionKind = MemberAction["kind"] | ChannelAction | "incident" | "operator" | "delete";
 
 export type Verdict = { ok: true } | { ok: false; why: string };
 
@@ -25,6 +29,8 @@ const MEMBER_NEEDS: Record<MemberAction["kind"], PermissionName> = {
   kick: "KickMembers",
   ban: "BanMembers",
   unban: "BanMembers",
+  quarantine: "ManageRoles",
+  release: "ManageRoles",
 };
 
 export interface MemberCheck {
@@ -60,6 +66,7 @@ export function checkMemberAction({ action, targetId, actor, bot, target }: Memb
   // A warning is only a record and a DM, so the bot's own rank doesn't matter.
   if (action.kind === "warn") return OK;
   if (!has(bot, need)) return no(`I need the ${permissionLabel(need)} permission for that.`);
+  if ((action.kind === "quarantine" || action.kind === "release") && !has(bot, "ModerateMembers")) return no(`I need the ${permissionLabel("ModerateMembers")} permission for that.`);
   if (target) {
     if (!bot.isOwner && bot.topRole <= target.topRole) return no("Their highest role is level with or above mine. Move my role higher in Server Settings > Roles.");
     if (action.kind === "timeout" && has(target, "Administrator")) return no("Discord doesn't allow timing out someone with Administrator.");

@@ -4,11 +4,13 @@ import type { Case, Store } from "@ancile/db";
 /** The Discord calls an action needs. An interface so the order of steps can be tested without Discord. */
 export interface MemberPort {
   /** Null when the DM couldn't be delivered. `retract` takes it back. */
-  dm(userId: string, text: string): Promise<{ retract(): Promise<void> } | null>;
+  dm(userId: string, text: string, caseNumber: number): Promise<{ retract(): Promise<void> } | null>;
   timeout(userId: string, ms: number | null, reason: string): Promise<void>;
   kick(userId: string, reason: string): Promise<void>;
   ban(userId: string, deleteSeconds: number, reason: string): Promise<void>;
   unban(userId: string, reason: string): Promise<void>;
+  quarantine(userId: string, reason: string): Promise<void>;
+  release(userId: string, reason: string): Promise<void>;
   /** True when Discord clearly said no. False when the answer got lost, so the action may have happened. */
   refused(e: unknown): boolean;
   /** False when a log channel is set but the post failed. */
@@ -20,6 +22,8 @@ export interface MemberRequest extends MemberCheck {
   guildName: string;
   staffName: string;
   reason: string;
+  /** No DM: for bots, and for clearing a raid where hundreds of DMs would get the bot flagged. */
+  quiet?: boolean;
 }
 
 export type Outcome = { ok: true; case: Case; notes: string[] } | { ok: false; why: string };
@@ -34,6 +38,7 @@ export const auditReason = (caseNumber: number, staffName: string, reason: strin
 
 const PAST: Record<MemberAction["kind"], string> = {
   warn: "warned", timeout: "timed out", untimeout: "released from timeout", kick: "kicked", ban: "banned", unban: "unbanned",
+  quarantine: "put in quarantine", release: "released from quarantine",
 };
 export const pastTense = (kind: MemberAction["kind"]) => PAST[kind];
 
@@ -57,9 +62,9 @@ export async function runMemberAction(store: Store, port: MemberPort, r: MemberR
 
   // Before the action: someone who has been kicked or banned can't be reached any more.
   let dm: Awaited<ReturnType<MemberPort["dm"]>> = null;
-  if (settings.dmMembers && r.target && action.kind !== "untimeout") {
+  if (settings.dmMembers && r.target && !r.quiet && action.kind !== "untimeout") {
     const length = action.kind === "timeout" || (action.kind === "ban" && action.ms !== null) ? ` for ${c.detail}` : "";
-    dm = await port.dm(targetId, `You were ${PAST[action.kind]} in **${r.guildName}**${length}.\nReason: ${r.reason}`).catch(() => null);
+    dm = await port.dm(targetId, `You were ${PAST[action.kind]} in **${r.guildName}**${length}.\nReason: ${r.reason}`, c.number).catch(() => null);
     if (!dm) notes.push("I couldn't DM them.");
   }
 
@@ -72,6 +77,8 @@ export async function runMemberAction(store: Store, port: MemberPort, r: MemberR
       case "kick": await port.kick(targetId, why); break;
       case "ban": await port.ban(targetId, action.deleteSeconds, why); break;
       case "unban": await port.unban(targetId, why); break;
+      case "quarantine": await port.quarantine(targetId, why); break;
+      case "release": await port.release(targetId, why); break;
     }
   } catch (e) {
     if (port.refused(e)) {

@@ -1,5 +1,6 @@
 import { has } from "@ancile/core";
 import { escapeMarkdown, InteractionContextType, PermissionFlagsBits, SlashCommandBuilder, time, TimestampStyles } from "discord.js";
+import { confirm } from "../confirm.ts";
 import { caseEmbed, caseTitle, factsOf } from "../discord.ts";
 import { UserError, type CommandDef } from "./types.ts";
 
@@ -17,9 +18,17 @@ export const recordCommands: CommandDef[] = [
         s.setName("reason").setDescription("Change the reason of a case")
           .addIntegerOption((o) => o.setName("number").setDescription("Case number").setMinValue(1).setRequired(true))
           .addStringOption((o) => o.setName("reason").setDescription("The new reason").setMaxLength(400).setRequired(true)),
-      ),
+      )
+      .addSubcommand((s) => s.setName("erase").setDescription("Administrators: delete everything kept about a person").addUserOption((o) => o.setName("user").setDescription("Who").setRequired(true))),
     async run(i, { store }) {
       const sub = i.options.getSubcommand();
+      if (sub === "erase") {
+        if (!has(factsOf(i.member), "Administrator")) throw new UserError("You need the Administrator permission for that.");
+        const user = i.options.getUser("user", true);
+        if (!(await confirm(i, { content: `This deletes the cases, notes and reports about <@${user.id}> for good. Bans and timeouts stay as they are.` }, "Delete"))) return;
+        store.eraseUser(i.guildId, user.id);
+        return void (await i.editReply({ content: `Everything about <@${user.id}> was deleted. Backups still list which roles they had, until those backups are replaced.`, components: [] }));
+      }
       if (sub === "list") {
         const user = i.options.getUser("user", true);
         const { total, cases } = store.casesFor(i.guildId, user.id);
