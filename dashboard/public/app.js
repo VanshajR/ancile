@@ -161,7 +161,7 @@ function overview(g) {
               h("span", {}, NAMES[a.kind] ?? a.kind),
               h("span", { class: "track" }, h("span", { class: "all", style: `width:${(a.total / top) * 100}%` }), h("span", { class: "bot", style: `width:${(a.byBot / top) * 100}%` })),
               h("span", {}, a.total)))),
-            h("div", { class: "key" }, h("span", {}, h("i", { style: "background:var(--red)" }), "By Ancile"), h("span", {}, h("i", { style: "background:var(--ink)" }), "By staff"))]
+            h("div", { class: "key" }, h("span", {}, h("i", { style: "background:var(--gold)" }), "By Ancile"), h("span", {}, h("i", { style: "background:var(--mute)" }), "By staff"))]
           : h("p", { class: "muted" }, "Nothing this week."),
       ),
       h("section", { class: "block" },
