@@ -6,6 +6,7 @@ import { errorText, type Bot } from "./context.ts";
 import { readEnv, type Env } from "./env.ts";
 import { listen } from "./events.ts";
 import { startJobs } from "./jobs.ts";
+import { startPresence } from "./presence.ts";
 import { Services } from "./services.ts";
 
 let env: Env;
@@ -33,7 +34,9 @@ client.once(Events.ClientReady, async (ready) => {
   const services = new Services(env, store);
   const bot: Bot = { client: ready, store, env, nuke: new NukeWatch(), raid: new RaidWatch(), heat: new HeatWatch(), services };
   listen(bot);
-  stopJobs = startJobs(bot);
+  const stopPresence = startPresence(ready, env.STATUS);
+  const stopWork = startJobs(bot);
+  stopJobs = () => { stopWork(); stopPresence(); };
   console.log(`AI: ${services.judge ? env.AI_MODEL : "none"}. Inspector: ${services.inspects ? "on" : "off, so links aren't followed and files aren't opened"}.`);
   try {
     const body = [...commands.values(), ...menuCommands.values()].map((c) => c.data.toJSON());

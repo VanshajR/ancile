@@ -19,6 +19,8 @@ const schema = z.object({
   AI_VISION: optional(z.enum(["true", "false"], { error: "must be true or false" }).default("true")),
   OPENAI_MODERATION_KEY: optional(z.string().optional()),
   SCAM_LIST: optional(z.enum(["on", "off"], { error: "must be on or off" }).default("on")),
+  /** A fixed line under the bot's name. Empty = it turns through a few useful hints. */
+  STATUS: optional(z.string().max(128, "must be 128 characters or fewer").optional()),
   SOURCE_URL: optional(z.url({ protocol: /^https?$/ }).default("https://github.com/VanshajR/ancile")),
 });
 

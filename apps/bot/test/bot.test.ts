@@ -139,3 +139,12 @@ test("only the test bot on the test server counts as a person", async () => {
   assert.equal(isPerson({ GUILD_ID: "11111" } as typeof env, "11111", { id: "55555", bot: true }), false);
   assert.equal(isPerson(env, "22222", { id: "66666", bot: false }), true);
 });
+
+test("status: turns through hints, counts servers, and a fixed text replaces them", async () => {
+  const { statusLines } = await import("../src/presence.ts");
+  assert.equal(statusLines(1)[0], "Guarding 1 server");
+  assert.equal(statusLines(4)[0], "Guarding 4 servers");
+  assert.ok(statusLines(4).length > 1);
+  assert.deepEqual(statusLines(4, "Down for repairs"), ["Down for repairs"]);
+  assert.equal(statusLines(1, "x".repeat(200))[0]!.length, 128);
+});
