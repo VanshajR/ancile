@@ -6,15 +6,26 @@
 <title>Ancile dashboard</title>
 <meta name="description" content="Settings, staff levels and cases for Ancile, the self-hosted moderation and security bot for Discord.">
 <link rel="icon" href="/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="/"><img src="/icon.png" alt="" width="28" height="28"><span>Ancile</span></a>
-  <div id="who" class="who"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="shield" viewBox="-320 -420 640 840">
+    <path fill-rule="evenodd" d="M0-400C120-368 226-330 292-270C312-190 312-120 296-62A66 66 0 1 0 296 62C300 190 190 320 0 410C-190 320-300 190-296 62A66 66 0 1 0-296-62C-312-120-312-190-292-270C-226-330-120-368 0-400ZM0-300L26-104A107 107 0 0 1 26 104L0 300L-26 104A107 107 0 0 1-26-104Z"/>
+    <circle r="62"/>
+  </symbol>
+</svg>
+<header class="top band">
+  <div class="inner">
+    <a class="brand" href="/"><svg viewBox="0 0 640 840" aria-hidden="true"><use href="#shield" width="640" height="840" fill="var(--red)"/></svg>Ancile</a>
+    <div id="who" class="who"></div>
+  </div>
 </header>
-<main id="app" class="app"><p class="muted pad">Loading…</p></main>
-<footer class="foot"><a href="https://github.com/VanshajR/ancile">Source code</a><span>Free and open source, AGPL-3.0</span></footer>
+<main id="app" class="band"><div class="inner page"><p class="muted">Loading…</p></div></main>
+<footer class="foot band"><div class="inner"><a href="https://github.com/VanshajR/ancile">Source code</a><span>Free and open source, AGPL-3.0</span></div></footer>
 </body>
 </html>

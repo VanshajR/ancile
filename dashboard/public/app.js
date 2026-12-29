@@ -30,6 +30,21 @@ async function api(path, o = {}) {
   return body;
 }
 
+/** Puts a view in the page's column. */
+const show = (...kids) => app.replaceChildren(h("div", { class: "inner page" }, ...kids));
+const shield = (cls) => {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 640 840");
+  svg.setAttribute("aria-hidden", "true");
+  if (cls) svg.setAttribute("class", cls);
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", "#shield");
+  use.setAttribute("width", "640");
+  use.setAttribute("height", "840");
+  svg.append(use);
+  return svg;
+};
+
 const initials = (name) => name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 const avatar = (g) => h("div", { class: "avatar" }, g.icon ? h("img", { src: g.icon, alt: "" }) : initials(g.name));
 const when = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -44,16 +59,26 @@ const ago = (ms) => {
 
 function signedOut(reason) {
   who.replaceChildren();
+  document.title = "Ancile dashboard";
   const why = { expired: "That sign-in took too long. Please try again.", discord: "Discord didn't let the sign-in through. Please try again." }[reason];
-  app.replaceChildren(
-    h("section", { class: "hero" },
-      h("img", { src: "/icon.png", alt: "" }),
-      h("h1", {}, "Ancile dashboard"),
-      h("p", {}, "Settings, staff levels and cases for the servers where you use Ancile. Sign in with Discord: you'll see the servers where you're staff."),
-      why ? h("p", { class: "note bad" }, why) : null,
-      h("a", { class: "btn primary", href: "/auth/login" }, "Sign in with Discord"),
+  app.replaceChildren(h("div", { class: "inner" },
+    h("section", { class: "poster" },
+      h("div", {},
+        h("h1", {}, "Run Ancile from one page"),
+        h("p", {}, "Settings, staff levels and the case log for every server where you're staff. Sign in with Discord to see them."),
+        why ? h("p", { class: "note" }, why) : null,
+        h("a", { class: "btn primary", href: "/auth/login" }, "Sign in with Discord"),
+        h("p", { class: "legend" }, "The ancile was a shield that fell from the sky over Rome. Eleven copies were made so the real one could not be stolen."),
+      ),
+      h("div", { class: "art shields", role: "img", "aria-label": "Twelve shields, one of them red" }, Array.from({ length: 12 }, (_, i) => shield(i === 6 ? "real" : ""))),
     ),
-  );
+    h("section", { class: "does" }, h("ul", {},
+      h("li", {}, h("b", {}, "Security"), "Anti-nuke, anti-raid, spam and hacked accounts, backups."),
+      h("li", {}, h("b", {}, "Automod and AI"), "What is removed, what the AI may read, and your own rules."),
+      h("li", {}, h("b", {}, "Staff levels"), "Which staff may use which parts of the bot, and how often they may ask it."),
+      h("li", {}, h("b", {}, "Cases"), "Everything staff and Ancile did, newest first."),
+    )),
+  ));
 }
 
 function header(me) {
@@ -68,18 +93,20 @@ function header(me) {
 // ---------- Server list ----------
 
 async function servers() {
-  app.replaceChildren(h("p", { class: "muted" }, "Loading your servers…"));
+  show(h("p", { class: "muted" }, "Loading your servers…"));
   const list = await api("/guilds");
   document.title = "Ancile dashboard";
   if (!list.length) {
-    app.replaceChildren(h("h2", {}, "No servers yet"), h("p", { class: "lead" }, "Ancile isn't in any server where you're staff. Add it to a server, or ask the owner to give your role a staff level."));
+    show(h("h2", {}, "No servers yet"), h("p", { class: "lead" }, "Ancile isn't in any server where you're staff. Add it to a server, or ask the owner to give your role a staff level."));
     return;
   }
-  app.replaceChildren(
-    h("h2", {}, "Your servers"),
+  show(
+    h("h2", {}, list.length === 1 ? "One server" : `${list.length} servers`),
     h("p", { class: "lead" }, "Servers that have Ancile and where you're staff."),
-    h("div", { class: "grid" }, list.map((g) =>
-      h("a", { class: "server", href: `#/${g.id}` }, avatar(g), h("div", {}, h("b", {}, g.name), h("small", {}, g.edit.length ? `You can change ${g.edit.length} ${g.edit.length === 1 ? "part" : "parts"}` : "You can read cases"))))),
+    h("div", { class: "list" }, list.map((g) =>
+      h("a", { class: "row", href: `#/${g.id}` }, avatar(g),
+        h("div", {}, h("b", {}, g.name), h("small", {}, g.edit.length ? `You can change ${g.edit.length === 5 ? "everything" : `${g.edit.length} of 5 parts`}${g.cases ? " and read cases" : ""}` : "You can read cases")),
+        h("span", { class: "go" }, "Open")))),
   );
 }
 
@@ -89,22 +116,19 @@ const SECTION_ORDER = ["overview", "general", "security", "automod", "ai", "acce
 const TITLES = { overview: "Overview", general: "General", security: "Security", automod: "Automod", ai: "AI", access: "Staff levels", cases: "Cases" };
 
 async function server(id, tab) {
-  app.replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  show(h("p", { class: "muted" }, "Loading…"));
   const g = await api(`/guilds/${id}`);
   document.title = `${g.name} · Ancile`;
   const tabs = SECTION_ORDER.filter((t) => t === "overview" || (t === "cases" ? g.cases : g.edit.includes(t)));
   if (!tabs.includes(tab)) tab = "overview";
-  const main = h("div");
-  app.replaceChildren(
-    h("div", { class: "layout" },
-      h("nav", { class: "side", "aria-label": "Sections" },
-        h("div", { class: "head" }, avatar(g), h("div", {}, h("b", {}, g.name), h("span", { class: "rank" }, `${g.members} members`))),
-        tabs.map((t) => h("button", { class: "tab", "aria-current": t === tab ? "page" : null, onclick: () => (location.hash = `#/${id}/${t}`) }, TITLES[t])),
-        h("a", { class: "back", href: "#/" }, "All servers"),
-      ),
-      main,
-    ),
-  );
+  const main = h("div", { class: "page" });
+  app.replaceChildren(h("div", { class: "inner" },
+    h("a", { class: "crumb", href: "#/" }, "All servers"),
+    h("div", { class: "head" }, avatar(g), h("div", {}, h("h1", {}, g.name), h("span", {}, `${g.members.toLocaleString()} members`))),
+    h("nav", { class: "tabs", "aria-label": "Sections" },
+      tabs.map((t) => h("button", { type: "button", "aria-current": t === tab ? "page" : null, onclick: () => (location.hash = `#/${id}/${t}`) }, TITLES[t]))),
+    main,
+  ));
   const view = { overview, general, security, automod, ai, access, cases }[tab];
   main.append(...[].concat(await view(g)));
 }
@@ -115,30 +139,42 @@ function overview(g) {
   const byBot = acts.reduce((n, a) => n + a.byBot, 0);
   const cards = g.week.cards.reduce((n, c) => n + c.n, 0);
   const s = g.settings;
-  const on = (x) => (x ? "On" : "Off");
+  const budget = Math.round((g.week.aiTokensToday / Math.max(1, s.ai.dailyTokens)) * 100);
+  const top = Math.max(1, ...acts.map((a) => a.total));
+  const NAMES = { delete: "Messages removed", timeout: "Timeouts", warn: "Warnings", kick: "Kicks", ban: "Bans", unban: "Unbans", untimeout: "Timeouts ended", quarantine: "Quarantines", release: "Releases", purge: "Purges", lock: "Locks", unlock: "Unlocks", slowmode: "Slow mode", incident: "Incidents", operator: "Requests done" };
+  const state = (name, on, text) => h("div", { class: "state" }, h("span", {}, name), h("b", { class: on ? null : "off" }, text ?? (on ? "On" : "Off")));
+  const title = total ? `${total} ${total === 1 ? "action" : "actions"} this week, ${byBot} by Ancile itself` : "A quiet week";
   return [
-    h("h2", {}, "Overview"),
+    h("h2", {}, title),
     h("p", { class: "lead" }, "The last 7 days on this server."),
-    h("div", { class: "stats" },
-      h("div", { class: "stat" }, h("b", {}, total), h("span", {}, "actions on members and messages")),
-      h("div", { class: "stat" }, h("b", {}, byBot), h("span", {}, "of them by Ancile itself")),
-      h("div", { class: "stat" }, h("b", {}, cards), h("span", {}, "cards for staff (AI, reports, appeals)")),
-      h("div", { class: "stat" }, h("b", {}, `${Math.round((g.week.aiTokensToday / Math.max(1, s.ai.dailyTokens)) * 100)}%`), h("span", {}, "of today's AI budget used")),
+    h("div", { class: "figures" },
+      h("div", { class: "fig" }, h("b", {}, total), h("span", {}, "actions on members and messages")),
+      h("div", { class: "fig hot" }, h("b", {}, byBot), h("span", {}, "taken by Ancile without anyone asking")),
+      h("div", { class: "fig" }, h("b", {}, cards), h("span", {}, "cards for staff to decide: AI, reports and appeals")),
+      h("div", { class: `fig${budget >= 80 ? " hot" : ""}` }, h("b", {}, `${budget}%`), h("span", {}, "of today's AI budget used")),
     ),
-    acts.length ? h("div", { class: "card" }, h("h3", {}, "What was done"), h("table", {}, h("tr", {}, h("th", {}, "Kind"), h("th", {}, "Total"), h("th", {}, "By Ancile")), acts.map((a) => h("tr", {}, h("td", {}, a.kind), h("td", {}, a.total), h("td", {}, a.byBot))))) : null,
-    h("div", { class: "card" },
-      h("h3", {}, "Protection"),
-      h("table", {},
-        h("tr", {}, h("td", {}, "Anti-nuke"), h("td", {}, on(s.antinuke.enabled))),
-        h("tr", {}, h("td", {}, "Anti-raid"), h("td", {}, on(s.raid.enabled))),
-        h("tr", {}, h("td", {}, "Spam and hacked accounts"), h("td", {}, on(s.heat.enabled))),
-        h("tr", {}, h("td", {}, "Backups"), h("td", {}, on(s.backups.enabled))),
-        h("tr", {}, h("td", {}, "AI"), h("td", {}, { off: "Off", suggest: "Suggests, staff decide", auto: "Removes clear cases" }[s.ai.mode])),
-        h("tr", {}, h("td", {}, "Staff levels"), h("td", {}, s.access.enabled ? `On, ${s.access.levels.length} levels` : "Off")),
+    h("div", { class: "split" },
+      h("section", { class: "block" },
+        h("h3", {}, "What was done"),
+        acts.length
+          ? [h("div", { class: "bars" }, acts.map((a) => h("div", { class: "bar" },
+              h("span", {}, NAMES[a.kind] ?? a.kind),
+              h("span", { class: "track" }, h("span", { class: "all", style: `width:${(a.total / top) * 100}%` }), h("span", { class: "bot", style: `width:${(a.byBot / top) * 100}%` })),
+              h("span", {}, a.total)))),
+            h("div", { class: "key" }, h("span", {}, h("i", { style: "background:var(--red)" }), "By Ancile"), h("span", {}, h("i", { style: "background:var(--ink)" }), "By staff"))]
+          : h("p", { class: "muted" }, "Nothing this week."),
+      ),
+      h("section", { class: "block" },
+        h("h3", {}, "Protection"),
+        state("Anti-nuke", s.antinuke.enabled),
+        state("Anti-raid", s.raid.enabled),
+        state("Spam and hacked accounts", s.heat.enabled),
+        state("Backups", s.backups.enabled),
+        state("AI", s.ai.mode !== "off", { off: "Off", suggest: "Suggests, staff decide", auto: "Removes clear cases" }[s.ai.mode]),
+        state("Staff levels", true, s.access.enabled ? `On, ${s.access.levels.length} levels` : "Off, Discord permissions decide"),
+        g.backups.length ? h("p", { class: "muted" }, `Latest backup ${ago(g.backups[0].createdAt)}. Restore with /backup in Discord.`) : h("p", { class: "muted" }, "No backup yet."),
       ),
     ),
-    g.backups.length ? h("div", { class: "card" }, h("h3", {}, "Latest backups"), h("p", { class: "muted" }, "Restore them with /backup in Discord."),
-      h("table", {}, g.backups.slice(0, 5).map((b) => h("tr", {}, h("td", {}, `#${b.id}`), h("td", {}, b.kind), h("td", {}, ago(b.createdAt)), h("td", { class: "muted" }, b.note))))) : null,
   ];
 }
 
@@ -214,7 +250,7 @@ function sectionForm(g, name, title, lead, build) {
         save.disabled = false;
       }
     },
-  }, build(draft), h("div", { class: "bar" }, msg, save));
+  }, build(draft), h("div", { class: "savebar" }, msg, save));
   return [h("h2", {}, title), h("p", { class: "lead" }, lead), form];
 }
 
@@ -317,8 +353,8 @@ function access(g) {
         ...a.levels.map((l, n) => {
           const chosen = new Set(l.roleIds);
           return h("div", { class: "level" },
-            h("div", { class: "row" },
-              h("span", { class: "rank" }, `${n + 1}.`),
+            h("div", { class: "line" },
+              h("span", { class: "n" }, n + 1),
               h("input", { type: "text", value: l.name, maxlength: 40, "aria-label": "Level name", oninput: (e) => { l.name = e.target.value; drawGrants(); } }),
               h("label", { class: "rank" }, "Requests a day ", h("input", { type: "number", min: 0, max: 1000, value: l.aiPerDay, "aria-label": "Requests to the bot per person per day, 0 for no own limit", onchange: (e) => (l.aiPerDay = Math.max(0, Math.min(1000, Math.round(Number(e.target.value) || 0)))) })),
               h("button", { class: "btn small", type: "button", disabled: n === 0, "aria-label": "Move down", onclick: () => { [a.levels[n - 1], a.levels[n]] = [a.levels[n], a.levels[n - 1]]; redraw(); } }, "↓"),
@@ -336,7 +372,7 @@ function access(g) {
                 h("span", { class: "dot", style: `background:${r.color ? `#${r.color.toString(16).padStart(6, "0")}` : "#6b5d55"}` }), r.name))),
           );
         }),
-        a.levels.length < 10 ? h("button", { class: "btn", type: "button", onclick: () => {
+        a.levels.length < 10 ? h("button", { class: "btn add", type: "button", onclick: () => {
           let id = slug(`level ${a.levels.length + 1}`);
           while (a.levels.some((l) => l.id === id)) id = `${id}-x`;
           a.levels.push({ id, name: `Level ${a.levels.length + 1}`, roleIds: [], aiPerDay: 0 });
@@ -347,11 +383,11 @@ function access(g) {
 
     function drawGrants() {
       if (!a.levels.length) return grantsBox.replaceChildren(h("p", { class: "muted" }, "Add a level first."));
-      grantsBox.replaceChildren(h("table", {},
-        h("tr", {}, h("th", {}, "Ability"), h("th", {}, "Lowest level that may")),
+      grantsBox.replaceChildren(h("table", { class: "stack" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Ability"), h("th", {}, "Lowest level that may"))),
         g.abilities.map((ab) => h("tr", {},
-          h("td", {}, ab.label),
-          h("td", {}, h("select", { "aria-label": ab.label, onchange: (e) => (e.target.value ? (a.grants[ab.id] = e.target.value) : delete a.grants[ab.id]) },
+          h("td", { "data-l": "Ability" }, ab.label),
+          h("td", { "data-l": "Level" }, h("select", { "aria-label": ab.label, onchange: (e) => (e.target.value ? (a.grants[ab.id] = e.target.value) : delete a.grants[ab.id]) },
             h("option", { value: "", selected: !a.grants[ab.id] }, ab.everyLevel ? "Default: every level" : "Default: the top level"),
             a.levels.map((l) => h("option", { value: l.id, selected: a.grants[ab.id] === l.id }, l.name || "(no name)")))),
         ))));
@@ -379,12 +415,12 @@ async function cases(g) {
     const list = await api(`/guilds/${g.id}/cases${last ? `?before=${last}` : ""}`);
     for (const c of list) {
       body.append(h("tr", {},
-        h("td", {}, `#${c.number}`),
-        h("td", {}, c.what, c.status === "failed" ? h("span", { class: "tag fail" }, " failed") : null),
-        h("td", {}, user(c.targetId)),
-        h("td", {}, c.byBot ? h("span", { class: "tag bot" }, "Ancile") : user(c.staffId)),
-        h("td", {}, c.reason, c.detail ? h("div", { class: "muted" }, c.detail) : null),
-        h("td", { title: when(c.createdAt) }, ago(c.createdAt)),
+        h("td", { class: "num", "data-l": "Case" }, c.number),
+        h("td", { "data-l": "What" }, c.what, c.status === "failed" ? h("span", { class: "tag fail" }, " (failed)") : null),
+        h("td", { "data-l": "Who" }, user(c.targetId)),
+        h("td", { "data-l": "By" }, c.byBot ? h("span", { class: "tag bot" }, "Ancile") : user(c.staffId)),
+        h("td", { "data-l": "Reason" }, c.reason, c.detail ? h("div", { class: "muted" }, c.detail) : null),
+        h("td", { "data-l": "When", title: when(c.createdAt) }, ago(c.createdAt)),
       ));
       last = c.number;
     }
@@ -396,7 +432,7 @@ async function cases(g) {
   return [
     h("h2", {}, "Cases"),
     h("p", { class: "lead" }, "Everything staff and Ancile did, newest first. Look up one person with /case in Discord."),
-    h("div", { class: "card" }, body.children.length ? h("table", {}, h("thead", {}, h("tr", {}, ["Case", "What", "Who", "By", "Reason", "When"].map((x) => h("th", {}, x)))), body) : h("p", { class: "muted" }, "Nothing yet.")),
+    h("div", { class: "card" }, body.children.length ? h("table", { class: "stack" }, h("thead", {}, h("tr", {}, ["Case", "What", "Who", "By", "Reason", "When"].map((x) => h("th", {}, x)))), body) : h("p", { class: "muted" }, "Nothing yet.")),
     more,
   ];
 }
@@ -416,7 +452,7 @@ async function route() {
     else await servers();
   } catch (e) {
     if (e.signin) return signedOut(new URLSearchParams(location.search).get("signin"));
-    app.replaceChildren(h("h2", {}, "That didn't work"), h("p", { class: "note bad" }, e.message), h("a", { href: "#/" }, "Back to your servers"));
+    show(h("h2", {}, "That didn't work"), h("p", { class: "note" }, e.message), h("a", { href: "#/" }, "Back to your servers"));
   }
 }
 
