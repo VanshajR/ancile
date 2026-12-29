@@ -15,7 +15,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env apps/bot/src/index.ts",
     "dev": "node --watch --env-file-if-exists=.env apps/bot/src/index.ts",
-    "test": "node --test \"packages/*/test/*.test.ts\" \"apps/*/test/*.test.ts\"",
+    "test": "node --test \"packages/*/test/*.test.ts\" \"apps/*/test/*.test.ts\" \"dashboard/test/*.test.js\"",
     "typecheck": "tsc -p .",
     "inspector": "node --env-file-if-exists=.env.inspector apps/inspector/src/index.ts",
     "eval": "node --env-file-if-exists=.env evals/run.ts"

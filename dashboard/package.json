@@ -1,0 +1,6 @@
+{
+  "name": "ancile-dashboard",
+  "private": true,
+  "type": "module",
+  "description": "Ancile's web dashboard, for Cloudflare Pages"
+}

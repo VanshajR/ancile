@@ -248,6 +248,12 @@ export class Store {
     return { total: n, cases: (rows as Row[]).map(toCase) };
   }
 
+  /** Newest first, for the dashboard. */
+  recentCases(guildId: string, before: number | null, limit = 25): Case[] {
+    const rows = this.#db.prepare("SELECT * FROM cases WHERE guild_id = ? AND number < ? ORDER BY number DESC LIMIT ?").all(guildId, before ?? Number.MAX_SAFE_INTEGER, limit);
+    return (rows as Row[]).map(toCase);
+  }
+
   setReason(guildId: string, number: number, reason: string): void {
     this.#db.prepare("UPDATE cases SET reason = ? WHERE guild_id = ? AND number = ?").run(reason, guildId, number);
   }

@@ -19,6 +19,10 @@ const schema = z.object({
   AI_VISION: optional(z.enum(["true", "false"], { error: "must be true or false" }).default("true")),
   OPENAI_MODERATION_KEY: optional(z.string().optional()),
   SCAM_LIST: optional(z.enum(["on", "off"], { error: "must be on or off" }).default("on")),
+  /** The web dashboard's private connection. Off unless both are set. */
+  DASHBOARD_PORT: optional(z.coerce.number().int().min(1).max(65535).optional()),
+  DASHBOARD_HOST: optional(z.string().default("127.0.0.1")),
+  DASHBOARD_SECRET: optional(z.string().min(32, "must be at least 32 characters").optional()),
   /** A fixed line under the bot's name. Empty = it turns through a few useful hints. */
   STATUS: optional(z.string().max(128, "must be 128 characters or fewer").optional()),
   SOURCE_URL: optional(z.url({ protocol: /^https?$/ }).default("https://github.com/VanshajR/ancile")),

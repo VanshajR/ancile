@@ -8,6 +8,11 @@ services:
       DATABASE_PATH: /data/ancile.db
       # Put an empty INSPECTOR_URL= in .env to run without the inspector.
       INSPECTOR_URL: ${INSPECTOR_URL-http://inspector:8787}
+      # The dashboard's private connection. Only starts when DASHBOARD_SECRET is set in .env.
+      DASHBOARD_PORT: "8790"
+      DASHBOARD_HOST: 0.0.0.0
+    # Reachable from this machine only (for a tunnel), never from outside.
+    ports: ["127.0.0.1:8790:8790"]
     volumes:
       - ancile-data:/data
     networks: [default, inspect]

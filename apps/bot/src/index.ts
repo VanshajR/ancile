@@ -7,6 +7,7 @@ import { readEnv, type Env } from "./env.ts";
 import { listen } from "./events.ts";
 import { startJobs } from "./jobs.ts";
 import { startPresence } from "./presence.ts";
+import { startDashboard } from "./dashboard.ts";
 import { Services } from "./services.ts";
 
 let env: Env;
@@ -36,7 +37,8 @@ client.once(Events.ClientReady, async (ready) => {
   listen(bot);
   const stopPresence = startPresence(ready, env.STATUS);
   const stopWork = startJobs(bot);
-  stopJobs = () => { stopWork(); stopPresence(); };
+  const stopDashboard = env.DASHBOARD_PORT && env.DASHBOARD_SECRET ? startDashboard(bot, { port: env.DASHBOARD_PORT, host: env.DASHBOARD_HOST, secret: env.DASHBOARD_SECRET }) : () => {};
+  stopJobs = () => { stopWork(); stopPresence(); stopDashboard(); };
   console.log(`AI: ${services.judge ? env.AI_MODEL : "none"}. Inspector: ${services.inspects ? "on" : "off, so links aren't followed and files aren't opened"}.`);
   try {
     const body = [...commands.values(), ...menuCommands.values()].map((c) => c.data.toJSON());

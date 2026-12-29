@@ -29,7 +29,7 @@ export type Capability = keyof typeof CAPABILITIES;
 export const capabilityNames = Object.keys(CAPABILITIES) as Capability[];
 
 /** Without a choice, everyday moderation is open to every level and the rest only to the top one. */
-const EVERY_LEVEL = new Set<Capability>(["warn", "timeout", "messages", "review", "records.read", "records.write"]);
+export const EVERY_LEVEL: ReadonlySet<Capability> = new Set<Capability>(["warn", "timeout", "messages", "review", "records.read", "records.write"]);
 
 const snowflake = z.string().regex(/^\d{5,20}$/);
 const levelId = z.string().regex(/^[a-z0-9-]{1,24}$/);
