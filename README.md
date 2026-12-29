@@ -65,9 +65,16 @@ your server for weak spots.
 
 ### Who can do what
 Ancile uses Discord's own permissions, read fresh for every action: `/ban` needs Ban Members, `/backup` needs Administrator, and
-so on. To go further, for example to allow a command only in one channel or for one role, use **Server Settings > Integrations >
-Ancile**. On top of that: nobody can act on the owner or on someone whose highest role is level with or above theirs, staff can't
-decide reports or appeals about themselves, and Undo and the AI check the rights of the person asking.
+so on. Nobody can act on the owner or on someone whose highest role is level with or above theirs, staff can't decide reports or
+appeals about themselves, and Undo and the AI check the rights of the person asking.
+
+**Staff levels** (`/access`) narrow that further, per server. Make levels such as Helper, Mod and Senior mod, put roles in them,
+and choose the lowest level for each ability: warn, time out, kick, ban, quarantine, delete messages, channels, roles, deciding
+cards and appeals, reading and writing records, asking the bot, AI settings, automod, security, backups and server settings.
+Asking the bot can have its own daily limit per person. Levels can only take rights away, never add any that Discord's
+permissions don't give, and only the owner and administrators can change them. Without levels, everything works as above.
+
+To allow a slash command only in some channels or for some roles, use **Server Settings > Integrations > Ancile**.
 
 ## Run it
 

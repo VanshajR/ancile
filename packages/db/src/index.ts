@@ -62,6 +62,7 @@ const MIGRATIONS = [
    CREATE TABLE menus (message_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL, json TEXT NOT NULL) STRICT;
    CREATE TABLE temp_roles (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, role_id TEXT NOT NULL, due_at INTEGER NOT NULL, PRIMARY KEY (guild_id, user_id, role_id)) STRICT;
    CREATE TABLE undos (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, staff_id TEXT NOT NULL, json TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;`,
+  `CREATE TABLE ai_asks (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, day INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (guild_id, user_id, day)) STRICT;`,
 ];
 
 /** auto = on schedule, live = after a change, before = ahead of a big action, manual = asked for. */
@@ -443,6 +444,17 @@ export class Store {
 
   tokensToday(guildId: string): number {
     return (this.#db.prepare("SELECT tokens FROM ai_usage WHERE guild_id = ? AND day = ?").get(guildId, Math.floor(this.#now() / DAY_MS)) as { tokens: number } | undefined)?.tokens ?? 0;
+  }
+
+  /** Requests one person made to the bot today. */
+  asksToday(guildId: string, userId: string): number {
+    return (this.#db.prepare("SELECT count FROM ai_asks WHERE guild_id = ? AND user_id = ? AND day = ?").get(guildId, userId, Math.floor(this.#now() / DAY_MS)) as { count: number } | undefined)?.count ?? 0;
+  }
+
+  addAsk(guildId: string, userId: string): void {
+    const day = Math.floor(this.#now() / DAY_MS);
+    this.#db.prepare("INSERT INTO ai_asks VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET count = count + 1").run(guildId, userId, day);
+    this.#db.prepare("DELETE FROM ai_asks WHERE day < ?").run(day - 2);
   }
 
   addTokens(guildId: string, tokens: number): void {

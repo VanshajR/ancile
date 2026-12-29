@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accessSchema } from "./access.ts";
 
 const snowflake = z.string().regex(/^\d{5,20}$/);
 const channelId = snowflake.nullable();
@@ -50,6 +51,7 @@ export const settingsSchema = z.object({
       operator: z.boolean().default(true),
     })
     .prefault({}),
+  access: accessSchema,
   welcome: z.object({ channelId: channelId.default(null), text: z.string().max(1500).default("") }).prefault({}),
 });
 

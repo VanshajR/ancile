@@ -11,3 +11,4 @@ export * from "./automod.ts";
 export * from "./links.ts";
 export * from "./rules.ts";
 export * from "./words.ts";
+export * from "./access.ts";

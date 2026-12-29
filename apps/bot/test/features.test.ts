@@ -540,3 +540,50 @@ test("raid: a wave of new empty accounts is kicked and invites pause; real peopl
   assert.equal(bad.did.filter((d) => d.startsWith("kick")).length, 15);
   assert.deepEqual((await join(false)).did, []);
 });
+
+// --- Staff levels ---
+
+const saidTo = (m: any): string => { const e = lastEdit(m); return typeof e === "string" ? e : (e?.content ?? ""); };
+
+const levelsOn = (w: ReturnType<typeof world>, grants: object = {}, aiPerDay = 0) =>
+  w.store.saveSettings(w.guild.id, {
+    access: { enabled: true, levels: [{ id: "helper", name: "Helper", roleIds: ["40003"], aiPerDay }, { id: "senior", name: "Senior", roleIds: ["40005"], aiPerDay: 0 }], grants },
+  } as any);
+
+test("levels: a helper keeps everyday moderation but loses kicks, even with Discord's Kick permission", async () => {
+  const { moderate } = await import("../src/moderate.ts");
+  const w = world();
+  levelsOn(w);
+  const t = await moderate(w.bot, w.guild, { by: w.mod, targetId: "20004", action: { kind: "timeout", ms: 60_000 }, reason: "x" });
+  assert.equal(t.ok, true);
+  const k = await moderate(w.bot, w.guild, { by: w.mod, targetId: "20004", action: { kind: "kick" }, reason: "x" });
+  assert.ok(!k.ok && /Senior/.test(k.why));
+  assert.deepEqual(w.did, ["timeout 20004"]);
+  // The owner is never limited.
+  assert.equal((await moderate(w.bot, w.guild, { by: w.owner, targetId: "20004", action: { kind: "kick" }, reason: "x" })).ok, true);
+});
+
+test("levels: asking the bot needs its own ability, and a daily limit per person", async () => {
+  const w = world({ answers: [{ do: [{ name: "warn", args: { users: ["20004"] } }] }] });
+  levelsOn(w);
+  const no = request(w, w.mod, "warn ann");
+  await onRequest(w.bot, no);
+  assert.match(saidTo(no), /Senior/);
+  assert.deepEqual(w.did, []);
+  levelsOn(w, { "ai.ask": "helper" }, 1);
+  const ok = request(w, w.mod, "warn ann");
+  await onRequest(w.bot, ok);
+  assert.equal(lastEdit(ok).embeds[0].data.title, "Done");
+  const again = request(w, w.mod, "warn ann");
+  await onRequest(w.bot, again);
+  assert.match(saidTo(again), /requests for today/);
+});
+
+test("levels: each planned step is checked, so the AI can't reach past the asker's level", async () => {
+  const w = world();
+  levelsOn(w, { "ai.ask": "helper" });
+  const step = (name: string, args: object) => ({ name, args: ACTIONS[name]!.args.parse(args) });
+  const r = { bot: w.bot, guild: w.guild, staff: w.mod, request: "x" };
+  assert.deepEqual(await refusals(r, [step("warn", { users: ["20004"] })]), []);
+  assert.match((await refusals(r, [step("kick", { users: ["20004"] })]))[0]!, /Senior/);
+});

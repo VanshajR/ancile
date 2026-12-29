@@ -1,4 +1,5 @@
-import { type MemberAction } from "@ancile/core";
+import { MEMBER_CAPABILITY, type MemberAction } from "@ancile/core";
+import { check } from "./access.ts";
 import type { Guild, GuildMember } from "discord.js";
 import { runMemberAction, type Outcome } from "./actions.ts";
 import { UserError, type Bot } from "./context.ts";
@@ -25,6 +26,10 @@ export async function moderate(bot: Bot, guild: Guild, o: Order): Promise<Outcom
   ]);
   const actor = o.by === "bot" ? me : staff;
   if (!actor) throw new UserError("You're not in this server.");
+  if (o.by !== "bot") {
+    const v = check(bot, actor, MEMBER_CAPABILITY[o.action.kind]);
+    if (!v.ok) return { ok: false, why: v.why };
+  }
 
   if (o.action.kind === "release") {
     const roles = bot.store.quarantine(guild.id, o.targetId);

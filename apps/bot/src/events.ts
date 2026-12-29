@@ -2,6 +2,8 @@ import { Events, MessageFlags, RESTJSONErrorCodes, type Client, type Interaction
 import { commands, menuCommands } from "./commands/index.ts";
 import { errorText, isPerson, UserError, type Bot } from "./context.ts";
 import { isApiError } from "./discord.ts";
+import { need } from "./access.ts";
+import { commandCapability } from "@ancile/core";
 import { careFor } from "./jobs.ts";
 import { reactRole } from "./menus.ts";
 import { onEdit, onMessage } from "./messages.ts";
@@ -24,6 +26,8 @@ export async function onInteraction(i: Interaction, bot: Bot): Promise<void> {
       const command = commands.get(i.commandName);
       if (!command) return;
       await i.deferReply({ flags: MessageFlags.Ephemeral });
+      const cap = commandCapability(i.commandName, i.options.getSubcommand(false));
+      if (cap) need(bot, i.member, cap);
       await command.run(i, bot);
     } else if (i.isMessageContextMenuCommand() && i.inCachedGuild()) await menuCommands.get(i.commandName)?.run(i, bot);
     else if (isPress(i)) await onPress(i, bot);

@@ -1,4 +1,6 @@
 import { plan, type Lookup, type Step } from "@ancile/ai";
+import { check } from "./access.ts";
+import type { Capability } from "@ancile/core";
 import { checkChannelAction, DANGEROUS_BITS, diffSnapshots, gainsDanger, has, MAX_TIMEOUT_MS, parseDuration, permissionLabel, type MemberAction, type PermissionName } from "@ancile/core";
 import {
   ActionRowBuilder, AuditLogEvent, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, escapeMarkdown, PermissionFlagsBits,
@@ -427,7 +429,8 @@ function lookups(r: Run, seen: { messages: boolean }): Lookup[] {
       // Case reasons can quote members.
       seen.messages = true;
       const m = await findMember(guild, a.user);
-      const { total, cases } = bot.store.casesFor(guild.id, a.user, 8);
+      // Earlier cases only for someone whose level may read records.
+      const { total, cases } = check(bot, staff, "records.read").ok ? bot.store.casesFor(guild.id, a.user, 8) : { total: 0, cases: [] };
       return {
         in_server: Boolean(m), username: m?.user.username, joined: m?.joinedAt?.toISOString(), account_made: m?.user.createdAt.toISOString(), roles: m?.roles.cache.filter((x) => x.id !== guild.id).map((x) => ({ id: x.id, name: x.name })),
         timed_out_until: m?.communicationDisabledUntil?.toISOString(), cases_total: total, cases: cases.map((c) => ({ number: c.number, what: caseTitle(c), reason: c.reason, detail: c.detail, when: new Date(c.createdAt).toISOString() })),
@@ -464,9 +467,25 @@ export function needsYes(steps: Step[], sawMessages: boolean, g: Guild): boolean
   return sawMessages || steps.length > FEW || steps.some((s) => grave(s) || (ACTIONS[s.name]!.size?.(s.args) ?? 1) > FEW);
 }
 
+/** The staff level ability each step needs, on top of its Discord permission. */
+export const STEP_CAPABILITY: Record<string, Capability> = {
+  warn: "warn", timeout: "timeout", untimeout: "timeout", kick: "kick", ban: "ban", unban: "ban", quarantine: "quarantine", release: "quarantine",
+  delete_messages: "messages",
+  slowmode: "channels", lock: "channels", unlock: "channels", create_channel: "channels", edit_channel: "channels", delete_channel: "channels", channel_access: "channels", send_message: "channels",
+  create_role: "roles", delete_role: "roles", role_permissions: "roles", give_role: "roles", take_role: "roles", role_menu: "roles",
+  restore: "backups",
+};
+
 export async function refusals(r: Run, steps: Step[]): Promise<string[]> {
   const out: string[] = [];
   for (const s of steps) {
+    // A step with no ability listed is refused: a new action must be placed before staff levels can allow it.
+    const cap = STEP_CAPABILITY[s.name];
+    const level = cap ? check(r.bot, r.staff, cap) : { ok: false as const, why: `"${s.name}" has no staff level ability yet.` };
+    if (!level.ok) {
+      out.push(level.why);
+      continue;
+    }
     const no = await ACTIONS[s.name]!.refuse(r, s.args);
     if (no) out.push(no);
   }
@@ -523,12 +542,16 @@ export async function onRequest(bot: Bot, m: Message<true>): Promise<void> {
   const s = bot.store.settings(m.guildId);
   const request = m.content.replace(new RegExp(`<@!?${bot.client.user.id}>`, "g"), "").trim();
   if (!s.ai.operator || !request) return;
+  const level = check(bot, staff, "ai.ask");
+  if (!level.ok) return void (await m.reply(level.why));
+  if (level.aiPerDay && bot.store.asksToday(m.guildId, staff.id) >= level.aiPerDay) return void (await m.reply(`You've made your ${level.aiPerDay} requests for today. My normal commands still work.`));
   const p = bot.services.operator;
   if (!p) return void (await m.reply("Doing things on request needs an AI model, and none is set up. My normal commands work without one."));
   if (!bot.services.hasBudget(m.guildId)) return void (await m.reply("Today's AI budget for this server is used up. My normal commands still work."));
   const key = `${m.guildId}:${staff.id}`;
   if (busy.has(key)) return void (await m.reply("I'm still working on your last request."));
   busy.add(key);
+  bot.store.addAsk(m.guildId, staff.id);
   const reply = await m.reply("Looking into it.");
   const say = (content: string, components: ActionRowBuilder<ButtonBuilder>[] = [], embeds: EmbedBuilder[] = []) => reply.edit({ content: clip(content, 1900), components, embeds });
   try {

@@ -1,4 +1,5 @@
 import { EmbedBuilder, MessageFlags, PermissionFlagsBits, type GuildMember, type Interaction } from "discord.js";
+import { need } from "./access.ts";
 import { isStaff, settleReview } from "./cards.ts";
 import type { Press, PressHandler } from "./commands/types.ts";
 import { UserError, type Bot } from "./context.ts";
@@ -31,14 +32,18 @@ const typed = (i: Press) => (i.isModalSubmit() ? i.fields.getTextInputValue("tex
 export const presses: Record<string, PressHandler> = {
   card: async (i, [id, choice], bot) => {
     const m = memberOf(i);
+    need(bot, m, "review");
+    if (choice === "remove") need(bot, m, "messages");
     await decide(i, () => settleReview(bot, m.guild, m, Number(id), choice ?? ""));
   },
   "appeal-yes": async (i, [id], bot) => {
     const m = memberOf(i);
+    need(bot, m, "appeals");
     await decide(i, () => settleAppeal(bot, m.guild, m, Number(id), true));
   },
   "appeal-no": async (i, [id], bot) => {
     const m = memberOf(i);
+    need(bot, m, "appeals");
     await decide(i, () => settleAppeal(bot, m.guild, m, Number(id), false));
   },
   release: async (i, [userId], bot) => {
@@ -52,6 +57,7 @@ export const presses: Record<string, PressHandler> = {
   "raid-end": async (i, _args, bot) => {
     const m = memberOf(i);
     if (!m.permissions.has(PermissionFlagsBits.ManageGuild)) throw new UserError("You need the Manage Server permission for that.");
+    need(bot, m, "security");
     await decide(i, async () => {
       await endRaid(bot, m.guild);
       return `<@${m.id}> ended raid mode. Invites work again.`;
