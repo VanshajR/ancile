@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
 import http from "node:http";
 import { inspectFile } from "./file.ts";
 import { inspectLink } from "./link.ts";
@@ -11,6 +12,10 @@ if (secret.length < 16) {
 }
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const wanted = digest(`Bearer ${secret}`);
+
+const obscura = process.env.OBSCURA_PATH;
+const browser = obscura && existsSync(obscura) ? obscura : undefined;
+console.log(browser ? "Scripts on linked pages: opened in Obscura." : "Scripts on linked pages: not run.");
 
 const MAX_RUNNING = 4;
 const MAX_WAITING = 50;
@@ -49,7 +54,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const b = await body(req);
     const url = String(b.url ?? "");
-    if (req.url === "/link") return send(200, await takeTurn(() => inspectLink(url)));
+    if (req.url === "/link") return send(200, await takeTurn(() => inspectLink(url, { browser })));
     if (req.url === "/file") {
       return send(200, await takeTurn(async () => {
         const got = await get(new URL(url), { maxBytes: FILE_BYTES, timeoutMs: 20_000 });

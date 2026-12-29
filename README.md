@@ -62,6 +62,10 @@ For links and files, also put `INSPECTOR_SECRET=...` in a file called `.env.insp
 [Tesseract](https://tesseract-ocr.github.io), videos need [FFmpeg](https://ffmpeg.org), and the check for sexual pictures needs
 `npm install --no-save nsfwjs @tensorflow/tfjs`. What is missing is skipped. Docker has all of it.
 
+**Pages that jump by script** are only noticed by default. With `OBSCURA=on` in `.env` the inspector opens them in
+[Obscura](https://github.com/h4ckf0r0day/obscura), a small browser, and sees where they lead. This runs strangers' scripts inside
+the inspector's container, so it is your choice. Without Docker, set `OBSCURA_PATH` to the program in `.env.inspector`.
+
 ### AI
 
 Set `AI_PROVIDER`, `AI_MODEL` and `AI_API_KEY` in `.env`.

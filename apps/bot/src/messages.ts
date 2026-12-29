@@ -1,10 +1,10 @@
 import { decide, findLinks, ruleApplies, type AiVerdict, type Hit } from "@ancile/core";
 import type { Message, PartialMessage } from "discord.js";
 import { askStaff, isStaff, removeMessage } from "./cards.ts";
-import type { Bot } from "./context.ts";
+import { isPerson, type Bot } from "./context.ts";
 import { askJudge, deepLook, inputOf, quickLook, rulesOf } from "./look.ts";
 import { moderate } from "./moderate.ts";
-import { onHeat } from "./security.ts";
+import { deleteMessages, onHeat } from "./security.ts";
 
 function exempt(bot: Bot, m: Message<true>): boolean {
   const a = bot.store.settings(m.guildId).automod;
@@ -51,13 +51,14 @@ export async function onMessage(bot: Bot, m: Message<true>): Promise<void> {
     );
     // Staff may talk fast. A staff account that suddenly posts one link everywhere is stopped like any other.
     if (v.trip === "hacked" || (v.trip === "spam" && !free)) return onHeat(bot, m, v);
+    if (v.trip === "late") return void (await deleteMessages(m.guild, v.messages));
   }
   if (!free) await check(bot, m);
 }
 
 export async function onEdit(bot: Bot, before: Message | PartialMessage, m: Message): Promise<void> {
   // Discord also sends this when it adds a preview. Only a change of text counts.
-  if (!m.inGuild() || m.author.bot || m.webhookId || !m.editedTimestamp || (!before.partial && before.content === m.content)) return;
+  if (!m.inGuild() || !isPerson(bot.env, m.guildId, m.author) || m.webhookId || !m.editedTimestamp || (!before.partial && before.content === m.content)) return;
   if (!exempt(bot, m)) await check(bot, m);
 }
 
@@ -78,6 +79,8 @@ async function check(bot: Bot, m: Message<true>): Promise<void> {
   const odd = quick.odd.filter((o) => !(o === "link to an unfamiliar site" && bot.services.inspects && !deep.odd));
   if (!reads || !(s.ai.scan === "all" || policy || odd.length || deep.odd || flags.length)) return;
   const verdict = await askJudge(bot, m, { facts: [...odd, ...deep.facts], images: deep.images }, null);
+  // It can turn out to be part of a flood while the AI was still reading.
+  if (bot.heat.dealtWith(m.id)) return;
   if (verdict) await applyVerdict(bot, m, verdict, deep.facts, "Needs a look");
   else if (deep.odd || flags.length) await askStaff(bot, m, { title: "Needs a look (AI not available)", verdict: null, facts: deep.facts });
 }

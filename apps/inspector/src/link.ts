@@ -1,4 +1,5 @@
 import { looksPersonal } from "@ancile/core";
+import { openPage } from "./browser.ts";
 import { inspectFile, realType, type FileReport } from "./file.ts";
 import { Blocked, get, type GetOptions } from "./net.ts";
 
@@ -12,7 +13,7 @@ export interface LinkReport {
   text: string;
   /** Asks for a password. */
   login: boolean;
-  /** Leads on by script, which isn't followed. */
+  /** Leads on by script, and where to is unknown. */
   scripted: boolean;
   /** A download, or the picture behind a GIF page. */
   file: FileReport | null;
@@ -111,9 +112,12 @@ export async function domainAge(host: string): Promise<number | null> {
   return null;
 }
 
-export async function inspectLink(start: string, o: Partial<GetOptions> & { age?: boolean } = {}): Promise<LinkReport> {
+/** `browser` is the path of Obscura, for pages that jump or draw a login by script. Without it no script ever runs. */
+export async function inspectLink(start: string, o: Partial<GetOptions> & { age?: boolean; browser?: string } = {}): Promise<LinkReport> {
   const out: LinkReport = { hops: [], end: "unreachable", status: 0, title: "", text: "", login: false, scripted: false, file: null, domainAgeDays: null };
-  const until = Date.now() + 20_000;
+  const until = Date.now() + (o.browser ? 32_000 : 20_000);
+  let opened = false;
+  let login = false;
   let at: URL;
   try {
     at = new URL(start);
@@ -139,10 +143,26 @@ export async function inspectLink(start: string, o: Partial<GetOptions> & { age?
       if (html) {
         const page = readPage(got.body.subarray(0, PAGE_BYTES).toString("utf8"));
         next = page.next;
-        Object.assign(out, { title: page.title, text: page.text, login: page.login, scripted: page.scripted });
+        Object.assign(out, { title: page.title, text: page.text, login: page.login || login, scripted: page.scripted });
+        // Once per link: it is slow, and a page could otherwise lead it on forever.
+        if (o.browser && !opened && !next && !out.login && /<script/i.test(got.body.subarray(0, PAGE_BYTES).toString("latin1")) && !PICTURE_PAGES.test(at.hostname)) {
+          opened = true;
+          const shown = await openPage(o.browser, at.href, Math.min(13_000, until - Date.now()), o.allowPrivate);
+          if (shown?.blocked) return { ...out, end: "blocked" };
+          if (shown?.url) {
+            const drawn = readPage(shown.html);
+            out.login = login = drawn.login;
+            out.title ||= drawn.title;
+            if (drawn.text.length > out.text.length) out.text = drawn.text;
+            const to = new URL(shown.url);
+            to.username = to.password = to.hash = "";
+            // Where it went is then looked at like any other redirect.
+            if (!out.hops.includes(to.href)) next = to.href;
+          }
+        }
         if (!next && page.picture && PICTURE_PAGES.test(at.hostname)) {
           try {
-            const pic = await get(new URL(page.picture, at), { maxBytes: FILE_BYTES, timeoutMs: 10_000, ...o });
+            const pic = await get(new URL(page.picture, at), { maxBytes: FILE_BYTES, timeoutMs: 10_000, picture: true, ...o });
             if (pic.status === 200) out.file = await inspectFile(pic.body, "");
           } catch {
             // The page is still judged by its text.

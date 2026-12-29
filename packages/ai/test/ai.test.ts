@@ -14,6 +14,7 @@ test("JSON is found inside chatter, code fences and thinking", () => {
   assert.deepEqual(findJson('<think>{"a":0}</think>Sure! ```json\n{"a":{"b":"} \\" {"}}\n``` done {'), { a: { b: '} " {' } });
   assert.deepEqual(findJson('{broken {"a":1}'), { a: 1 });
   assert.equal(findJson("no"), undefined);
+  assert.deepEqual(findJson('{"do":[{"name":"a","args":{"m":[{"id":"1 }"}]}}},{"name":"b"}],"say":"\\"x}"}'), { do: [{ name: "a", args: { m: [{ id: "1 }" }] } }, { name: "b" }], say: '"x}' });
 });
 
 test("a wrong form gets one second chance, then counts as no answer, with every token counted", async () => {
@@ -55,6 +56,19 @@ test("operator: looks up, then proposes; it can only use what is on the list, al
   }
 });
 
+test("operator: a model that says it did something without steps is asked once more", async () => {
+  const ask = { request: "r", about: "", lookups, actions };
+  const fixed = fake('{"say":"Banned them."}', '{"do":[{"name":"ban","args":{"user":"5"}}],"say":""}');
+  assert.equal((await plan(fixed, ask)).steps.length, 1);
+  assert.match(fixed.asked[1]!.text, /nothing was done/);
+  const stubborn = fake('{"say":"Banned them."}');
+  assert.deepEqual((await plan(stubborn, ask)).steps, []);
+  assert.equal(stubborn.asked.length, 2);
+  const question = fake('{"say":"Who do you mean?"}');
+  await plan(question, ask);
+  assert.equal(question.asked.length, 1);
+});
+
 test("operator: endless look-ups stop", async () => {
   const p = fake('{"look":{"name":"find","args":{"q":"a"}}}');
   assert.deepEqual((await plan(p, { request: "r", about: "", lookups, actions })).steps, []);
@@ -88,4 +102,12 @@ test("both providers send what their services expect and read the answer", async
     server.closeAllConnections();
     server.close();
   }
+});
+
+test("judge: a model that takes few pictures gets them spread from first to last", async () => {
+  const p = { ...fake('{"breaks":"no","category":"other","severity":"low","why":"fine"}'), maxImages: 3 };
+  await judge(p, { ...input, images: ["1", "2", "3", "4", "5", "6", "7"], message: { author: "x", text: "" } });
+  assert.deepEqual(p.asked[0]!.images, ["1", "4", "7"]);
+  assert.match(p.asked[0]!.text, /The 3 picture/);
+  assert.equal(openAiCompatible({ model: "m", apiKey: "", baseUrl: "https://api.groq.com/openai/v1", vision: true }).maxImages, 3);
 });

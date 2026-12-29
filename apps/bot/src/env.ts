@@ -5,6 +5,8 @@ const optional = <T extends z.ZodType>(s: T) => z.preprocess((v) => (v === "" ? 
 const schema = z.object({
   DISCORD_TOKEN: z.string({ error: "is missing" }).min(1, "is missing"),
   GUILD_ID: optional(z.string().regex(/^\d{5,20}$/, "must be a server ID (numbers only)").optional()),
+  /** Testing only: one bot whose messages are checked like a member's, on the GUILD_ID server alone. */
+  TEST_MEMBER_ID: optional(z.string().regex(/^\d{5,20}$/, "must be a user ID (numbers only)").optional()),
   DATABASE_PATH: optional(z.string().default("./data/ancile.db")),
   /** Where the link and file inspector runs. Empty = links aren't followed and files aren't opened. */
   INSPECTOR_URL: optional(z.url().optional()),

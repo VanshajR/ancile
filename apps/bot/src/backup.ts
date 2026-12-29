@@ -123,16 +123,23 @@ async function restoreNow(bot: Bot, guild: Guild, snap: Snapshot, only?: Readonl
     }
   }
   if (newRoles.size) {
-    const order = snap.roles
-      .filter((r) => !r.managed && r.id !== guild.id && newRoles.has(now(r.id)))
-      .map((r) => ({ role: now(r.id), position: Math.max(1, Math.min(r.position, top - 1)) }));
-    await attempt("Role order", () => guild.roles.setPositions(order));
+    await attempt("Role order", async () => {
+      // New roles share one position with others, sometimes with mine, until something is moved. Moving one to the bottom makes Discord count properly.
+      await guild.roles.setPositions([{ role: [...newRoles][0]!, position: 1 }]);
+      const roles = await guild.roles.fetch();
+      const limit = roles.get(me.roles.highest.id)?.position ?? top;
+      const was = new Map(snap.roles.map((r) => [now(r.id), r.position]));
+      // The others keep their order. Each new role goes right above the ones it used to be above.
+      const order = [...roles.values()].filter((r) => r.id !== guild.id && r.position < limit && !newRoles.has(r.id)).sort((a, b) => a.position - b.position).map((r) => r.id);
+      for (const id of [...newRoles].sort((a, b) => was.get(a)! - was.get(b)!)) order.splice(order.findLastIndex((x) => (was.get(x) ?? Infinity) < was.get(id)!) + 1, 0, id);
+      await guild.roles.setPositions(order.map((role, n) => ({ role, position: n + 1 })));
+    });
   }
 
   await guild.channels.fetch();
   const inTree = [...snap.channels].sort((a, b) => Number(b.type === ChannelType.GuildCategory) - Number(a.type === ChannelType.GuildCategory) || a.position - b.position);
   for (const c of inTree) {
-    if (!wanted(c.id)) continue;
+    if (!wanted(c.id) && !guild.channels.cache.has(c.id)) continue;
     const overwrites = c.overwrites
       .map((o) => ({ ...o, id: now(o.id) }))
       .filter((o) => o.type === 1 || guild.roles.cache.has(o.id))
@@ -149,6 +156,15 @@ async function restoreNow(bot: Bot, guild: Guild, snap: Snapshot, only?: Readonl
       ...(c.userLimit !== null && { userLimit: c.userLimit }),
       reason,
     };
+    if (have && !wanted(c.id)) {
+      // It survived, but lost its place in a deleted category, or what a deleted role could do in it.
+      const lost = overwrites.filter((o) => newRoles.has(o.id as string) && !have.permissionOverwrites.cache.has(o.id as string));
+      const moved = c.parentId !== null && made.has(c.parentId) && have.parentId === null;
+      if (!lost.length && !moved) continue;
+      const change = { ...(lost.length && { permissionOverwrites: [...have.permissionOverwrites.cache.values(), ...lost] }), ...(moved && { parent, position: c.position }), lockPermissions: false, reason };
+      if (await attempt(`Channel ${c.name}`, () => have.edit(change as Parameters<GuildChannel["edit"]>[0]))) out.done.push(`Channel ${c.name} (${moved ? "place" : "permissions"})`);
+      continue;
+    }
     if (!have) {
       await attempt(`Channel ${c.name}`, async () => {
         const channel = await guild.channels.create({ ...look, type: c.type, position: c.position } as GuildChannelCreateOptions);

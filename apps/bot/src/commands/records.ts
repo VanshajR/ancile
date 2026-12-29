@@ -1,7 +1,7 @@
 import { has } from "@ancile/core";
 import { escapeMarkdown, InteractionContextType, PermissionFlagsBits, SlashCommandBuilder, time, TimestampStyles } from "discord.js";
 import { confirm } from "../confirm.ts";
-import { caseEmbed, caseTitle, factsOf } from "../discord.ts";
+import { caseEmbed, caseTitle, factsOf, type Evidence } from "../discord.ts";
 import { UserError, type CommandDef } from "./types.ts";
 
 const short = (s: string, max: number) => escapeMarkdown(s.length > max ? `${s.slice(0, max - 3)}...` : s).replaceAll("\n", " ");
@@ -43,7 +43,7 @@ export const recordCommands: CommandDef[] = [
         if (c.staffId !== i.user.id && !has(factsOf(i.member), "ManageGuild")) throw new UserError("Only the person who made this case, or someone with Manage Server, can change its reason.");
         store.setReason(i.guildId, number, i.options.getString("reason", true).trim());
       }
-      await i.editReply({ embeds: [caseEmbed(store.case(i.guildId, number)!)] });
+      await i.editReply({ embeds: [caseEmbed(store.case(i.guildId, number)!, store.evidence<Evidence>(i.guildId, number))] });
     },
   },
   {

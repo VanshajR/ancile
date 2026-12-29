@@ -2,7 +2,7 @@
 
 This is the plan the bot was built from. The README says what it does today.
 
-**Not built, though described below:** a headless browser for script redirects, VirusTotal lookups, look-alike hashes of pictures,
+**Not built, though described below:** VirusTotal lookups, look-alike hashes of pictures,
 steps between "act on suspicious accounts" and a lockdown in a raid, kicks and bans by AI, AI modes per category
 (there is one mode per server), automod rules inside backups, a written incident report, web dashboard, shared scam list.
 **Not measured:** how well the AI judges. `npm run eval` does that once a model is set up.

@@ -30,4 +30,7 @@ export function inOrder<T>(key: string, work: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/** Bots are left alone, except the one that plays a member on the test server. */
+export const isPerson = (env: Env, guildId: string, u: { id: string; bot: boolean }): boolean => !u.bot || (env.TEST_MEMBER_ID === u.id && env.GUILD_ID === guildId);
+
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));

@@ -82,6 +82,26 @@ const first = (list: MessageFacts[], s: "low" | "normal" | "high" = "normal") =>
   return null;
 };
 
+test("heat: what still arrives after a stop is only deleted, and only when someone was really stopped", () => {
+  const w = new HeatWatch();
+  const flood = Array.from({ length: 5 }, (_, i) => msg("buy my stuff right now", i * 100));
+  const at = flood.findIndex((m) => {
+    const v = w.record("g", m, "normal");
+    if (v.trip) w.stop("g", m, v.messages);
+    return v.trip;
+  });
+  assert.equal(w.dealtWith(flood[0]!.id), true);
+  const late = msg("one more", 1000);
+  assert.deepEqual([at, w.record("g", late, "normal")], [3, { trip: "late", messages: [{ id: late.id, channelId: "c" }] }]);
+  assert.equal(w.dealtWith(late.id), true);
+  assert.equal(w.record("g", msg("back again", 60_000), "normal").trip, null);
+  w.sweep(T + 600_000);
+  assert.equal(w.dealtWith(late.id), false);
+  const staff = new HeatWatch();
+  for (const i of [0, 1, 2, 3]) staff.record("g", msg("buy my stuff right now", i * 100), "normal");
+  assert.equal(staff.record("g", msg("next", 500), "normal").trip, null);
+});
+
 test("heat: chatting is fine, flooding and repeating are not", () => {
   assert.equal(first(Array.from({ length: 60 }, (_, i) => msg(`message number ${i} about something`, i * 2000))), null);
   assert.equal(first(Array.from({ length: 6 }, (_, i) => msg("lol", i * 700))), null);

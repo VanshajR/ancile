@@ -18,7 +18,9 @@ Only the owner can switch anti-nuke off or raise someone's limit. The owner is n
 Reports about staff go to the owner only.
 
 **Harmful links and files.** They are opened in a separate container that holds no token, no AI key and no database. It refuses private and
-local addresses, checked on the connection itself at every hop, and has limits for time, size, depth and memory. It never runs anything.
+local addresses, checked on the connection itself at every hop, and has limits for time, size, depth and memory. It never runs anything,
+unless you turn on `OBSCURA`: then the scripts of linked pages run in a small browser in that container, a new process for each link,
+without the inspector's secret. What such a page says about itself can add a suspicion, never remove one.
 
 **Stealing the token.** It is only in `.env`, never in logs or errors. Whoever can read that file controls the bot.
 

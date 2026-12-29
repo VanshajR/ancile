@@ -6,14 +6,28 @@ import {
 import { alertStaff, AMBER, RED } from "./alerts.ts";
 import { restore, saveBackup, type Restored } from "./backup.ts";
 import { errorText, inOrder, type Bot } from "./context.ts";
+import { evidenceOf } from "./discord.ts";
 import { moderate } from "./moderate.ts";
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 
 /** After an alarm, whatever the same person still had under way is undone too. */
-const open = new Map<string, number>();
+interface Attack {
+  until: number;
+  last: number;
+  /** Seen, but not repaired yet. */
+  todo: NukeEvent[];
+  all: NukeEvent[];
+  repairing: boolean;
+  repaired: Restored;
+  show?: () => Promise<unknown>;
+}
+const open = new Map<string, Attack>();
 const OPEN_MS = 2 * MINUTE;
+/** Repairs start once this long nothing new was destroyed: a category must be back before its channels. */
+const QUIET_MS = 1000;
+const MAX_WAIT_MS = 10_000;
 
 const SIMPLE: Partial<Record<AuditLogEvent, NukeKind>> = {
   [AuditLogEvent.ChannelDelete]: "channelDelete",
@@ -67,17 +81,49 @@ function countAct(bot: Bot, guild: Guild, by: string, event: NukeEvent): void {
   const s = bot.store.settings(guild.id);
   if (!s.antinuke.enabled || by === guild.ownerId) return;
   const key = `${guild.id}:${by}`;
-  if ((open.get(key) ?? 0) > event.at) {
-    if (s.antinuke.repair) void inOrder(`nuke:${guild.id}`, () => repair(bot, guild, [event])).catch((e) => console.error("Repair failed:", errorText(e)));
+  const attack = open.get(key);
+  if (attack && attack.until > event.at) {
+    attack.todo.push(event);
+    attack.all.push(event);
+    attack.last = event.at;
+    // Until the first message is posted, stopNuke itself starts the repair.
+    if (attack.show) void repairAll(bot, guild, attack).catch((e) => console.error("Repair failed:", errorText(e)));
     return;
   }
   const events = bot.nuke.record(guild.id, by, event, { sensitivity: s.antinuke.sensitivity, trusted: s.trustedIds.includes(by) });
   if (!events) return;
-  open.set(key, event.at + OPEN_MS);
-  void stopNuke(bot, guild, by, events).catch((e) => console.error(`Anti-nuke failed in server ${guild.id}:`, e));
+  const started: Attack = { until: event.at + OPEN_MS, last: event.at, todo: [...events], all: [...events], repairing: false, repaired: { done: [], problems: [] } };
+  open.set(key, started);
+  void stopNuke(bot, guild, by, started).catch((e) => console.error(`Anti-nuke failed in server ${guild.id}:`, e));
 }
 
-async function stopNuke(bot: Bot, guild: Guild, by: string, events: NukeEvent[]): Promise<void> {
+/** Everything at once and in the right order. What comes in meanwhile gets another round. */
+async function repairAll(bot: Bot, guild: Guild, a: Attack): Promise<void> {
+  if (a.repairing) return;
+  a.repairing = true;
+  try {
+    if (bot.store.settings(guild.id).antinuke.repair) {
+      while (a.todo.length) {
+        const from = Date.now();
+        while (Date.now() - a.last < QUIET_MS && Date.now() - from < MAX_WAIT_MS) await new Promise((r) => setTimeout(r, 200));
+        const r = await inOrder(`nuke:${guild.id}`, () => repair(bot, guild, a.todo.splice(0)));
+        a.repaired.done.push(...r.done);
+        a.repaired.problems.push(...r.problems);
+      }
+    }
+  } finally {
+    a.repairing = false;
+    await a.show?.();
+  }
+}
+
+const countOf = (events: NukeEvent[]): string => {
+  const counts = new Map<string, number>();
+  for (const e of events) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
+  return [...counts].map(([k, n]) => `${n} x ${k.replace(/([A-Z])/g, " $1").toLowerCase()}`).join(", ");
+};
+
+async function stopNuke(bot: Bot, guild: Guild, by: string, attack: Attack): Promise<void> {
   // Stop them first. Everything else can wait.
   const member = await guild.members.fetch(by).catch(() => null);
   const kind = member?.user.bot ? "kick" : "quarantine";
@@ -89,24 +135,23 @@ async function stopNuke(bot: Bot, guild: Guild, by: string, events: NukeEvent[])
     stopped = `**I could not stop them:** ${errorText(e)}`;
   }
 
-  const counts = new Map<string, number>();
-  for (const e of events) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
-  const what = [...counts].map(([k, n]) => `${n} x ${k.replace(/([A-Z])/g, " $1").toLowerCase()}`).join(", ");
-  const embed = new EmbedBuilder()
-    .setTitle("Anti-nuke: attack stopped")
-    .setColor(RED)
-    .setTimestamp()
-    .addFields({ name: "Who", value: `<@${by}>\n\`${by}\`` }, { name: "What they did", value: what }, { name: "Now", value: stopped });
+  const repairs = bot.store.settings(guild.id).antinuke.repair;
+  const at = new Date();
+  const draw = (busy: boolean) => {
+    const { done, problems } = attack.repaired;
+    const e = new EmbedBuilder().setTitle("Anti-nuke: attack stopped").setColor(RED).setTimestamp(at)
+      .addFields({ name: "Who", value: `<@${by}>\n\`${by}\`` }, { name: "What they did", value: countOf(attack.all).slice(0, 1000) }, { name: "Now", value: stopped });
+    if (busy) return e.addFields({ name: "Repair", value: "Working on it." });
+    if (repairs) e.addFields({ name: `Repaired${done.length ? ` (${done.length})` : ""}`, value: (done.join(", ") || "Nothing to repair").slice(0, 1000) });
+    if (problems.length) e.addFields({ name: "Not repaired", value: problems.join("\n").slice(0, 1000) });
+    return e;
+  };
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`release:${by}`).setLabel("False alarm: release").setStyle(ButtonStyle.Secondary));
-  const posted = await alertStaff(bot, guild, { embeds: [embed], components: kind === "quarantine" ? [row] : [], owner: true });
+  const posted = await alertStaff(bot, guild, { embeds: [draw(repairs)], components: kind === "quarantine" ? [row] : [], owner: true });
+  attack.show = async () => posted?.edit({ embeds: [draw(false)] }).catch(() => undefined);
 
-  const c = bot.store.openCase({ guildId: guild.id, kind: "incident", targetId: by, channelId: null, staffId: bot.client.user.id, reason: "Anti-nuke", detail: what.slice(0, 900) });
-  if (bot.store.settings(guild.id).antinuke.repair) {
-    const r = await inOrder(`nuke:${guild.id}`, () => repair(bot, guild, events));
-    embed.addFields({ name: "Repaired", value: (r.done.join(", ") || "Nothing to repair").slice(0, 1000) });
-    if (r.problems.length) embed.addFields({ name: "Not repaired", value: r.problems.join("\n").slice(0, 1000) });
-    await posted?.edit({ embeds: [embed] }).catch(() => undefined);
-  }
+  const c = bot.store.openCase({ guildId: guild.id, kind: "incident", targetId: by, channelId: null, staffId: bot.client.user.id, reason: "Anti-nuke", detail: countOf(attack.all).slice(0, 900) });
+  await repairAll(bot, guild, attack);
   bot.store.finishCase(guild.id, c.number);
 }
 
@@ -246,12 +291,14 @@ export const looksSuspicious = (m: GuildMember) =>
 export async function onHeat(bot: Bot, message: Message<true>, v: HeatVerdict): Promise<void> {
   const { guild, author } = message;
   const hacked = v.trip === "hacked";
+  bot.heat.stop(guild.id, { authorId: author.id, at: message.createdTimestamp }, v.messages);
   const earlier = bot.store.recentCount(guild.id, author.id, "timeout", bot.client.user.id, DAY);
   const out = await moderate(bot, guild, {
     by: "bot",
     targetId: author.id,
     action: { kind: "timeout", ms: hacked ? DAY : spamTimeout(earlier) },
     reason: hacked ? "The same link or file was posted in several channels at once. If that wasn't you, your account may be hacked: change your password." : "Spam",
+    evidence: evidenceOf(message, hacked ? "Hacked account" : `Spam: ${v.messages.length} messages in a minute`),
   });
   await deleteMessages(guild, v.messages);
   if (hacked) {
@@ -292,7 +339,7 @@ export function structureChanged(bot: Bot, guild: Guild): void {
   clearTimeout(pending.get(guild.id));
   const t = setTimeout(() => {
     pending.delete(guild.id);
-    if ([...open].some(([k, until]) => k.startsWith(`${guild.id}:`) && until > Date.now())) return structureChanged(bot, guild);
+    if ([...open].some(([k, a]) => k.startsWith(`${guild.id}:`) && (a.repairing || a.until > Date.now()))) return structureChanged(bot, guild);
     void saveBackup(bot, guild, "live", "After a change").catch((e) => console.error("Backup failed:", errorText(e)));
   }, 10 * MINUTE);
   t.unref();
@@ -304,6 +351,6 @@ export function sweepSecurity(bot: Bot): void {
   bot.nuke.sweep(now);
   bot.raid.sweep(now);
   bot.heat.sweep(now);
-  for (const [k, until] of open) if (until < now) open.delete(k);
+  for (const [k, a] of open) if (a.until < now && !a.repairing) open.delete(k);
 }
 

@@ -17,12 +17,14 @@ services:
 
   # Opens links and files from strangers, so it is kept apart: it only knows the secret the bot calls it with.
   inspector:
-    build: { context: ., target: inspector }
+    build: { context: ., target: inspector, args: { OBSCURA: "${OBSCURA:-off}" } }
     restart: unless-stopped
     init: true
     environment:
       INSPECTOR_SECRET: ${INSPECTOR_SECRET:?Set INSPECTOR_SECRET in .env to any 16 or more random characters}
       NSFW_MODEL: ${NSFW_MODEL-MobileNetV2Mid}
+      # Does nothing when the program was not built in.
+      OBSCURA_PATH: /opt/obscura/obscura
     networks: [inspect]
     read_only: true
     tmpfs: ["/tmp:size=256m"]

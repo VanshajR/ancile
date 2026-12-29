@@ -2,17 +2,8 @@ import type { AiVerdict } from "@ancile/core";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, escapeMarkdown, messageLink, type Guild, type GuildMember, type Message } from "discord.js";
 import { alertStaff, AMBER, BLUE, RED } from "./alerts.ts";
 import { UserError, type Bot } from "./context.ts";
-import { postCase } from "./discord.ts";
+import { clip, EVIDENCE_DAYS, evidenceOf, postCase, shown } from "./discord.ts";
 import { moderate } from "./moderate.ts";
-
-/** Kept with a removal so staff can judge an appeal. */
-export interface Evidence {
-  text: string;
-  files: string[];
-  channelId: string;
-  rule: string;
-}
-const EVIDENCE_DAYS = 30;
 
 export interface ReviewData {
   channelId: string;
@@ -23,13 +14,7 @@ export interface ReviewData {
   why: string;
 }
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
-/** Behind a spoiler, and with every formatting character made harmless. */
-const shown = (text: string) => (text ? `||${escapeMarkdown(clip(text, 800)).replaceAll("||", "| |")}||` : "(no text)");
-
 export const isStaff = (m: GuildMember | null | undefined): boolean => Boolean(m && (m.id === m.guild.ownerId || m.permissions.any(["ManageMessages", "ModerateMembers", "ManageGuild", "KickMembers", "BanMembers"])));
-
-export const evidenceOf = (m: Message<true>, rule: string): Evidence => ({ text: clip(m.content, 2000), files: m.attachments.map((a) => a.name), channelId: m.channelId, rule });
 
 /** Takes one message down, records it, tells the author. Returns false when it was already gone. */
 export async function removeMessage(bot: Bot, m: Message<true>, why: string, o: { by?: GuildMember; keepEvidence?: boolean; tell?: boolean } = {}): Promise<boolean> {

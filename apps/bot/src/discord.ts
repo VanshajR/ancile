@@ -2,7 +2,7 @@ import { MAX_TIMEOUT_MS, type MemberFacts, type RoleFacts } from "@ancile/core";
 import type { Case, Store } from "@ancile/db";
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, escapeMarkdown, RESTJSONErrorCodes,
-  type ChatInputCommandInteraction, type Client, type Guild, type GuildMember, type PermissionsBitField,
+  type ChatInputCommandInteraction, type Client, type Guild, type GuildMember, type Message, type PermissionsBitField,
 } from "discord.js";
 import type { MemberPort } from "./actions.ts";
 import type { BanPort } from "./tempbans.ts";
@@ -33,6 +33,20 @@ export const roleFacts = (guild: Guild): RoleFacts[] =>
     id: r.id, name: r.name, position: r.position, permissions: r.permissions.bitfield, isEveryone: r.id === guild.id, botId: r.tags?.botId ?? null,
   }));
 
+/** Kept with a removal so staff can see what it was, and judge an appeal. */
+export interface Evidence {
+  text: string;
+  files: string[];
+  channelId: string;
+  rule: string;
+}
+export const EVIDENCE_DAYS = 30;
+
+export const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
+export const evidenceOf = (m: Message<true>, rule: string): Evidence => ({ text: clip(m.content, 2000), files: m.attachments.map((a) => a.name), channelId: m.channelId, rule });
+/** Behind a spoiler, with formatting made harmless and links that can't be clicked. */
+export const shown = (text: string) => (text ? `||${escapeMarkdown(clip(text, 800).replace(/\b(https?):\/\//gi, "$1[:]//")).replaceAll("||", "| |")}||` : "(no text)");
+
 const COLOURS: Partial<Record<Case["kind"], number>> = { warn: 0xe0a030, timeout: 0xe07b30, kick: 0xd9534f, ban: 0xb52b27, quarantine: 0xb52b27, incident: 0xb52b27 };
 const TITLES: Record<Case["kind"], string> = {
   warn: "Warning", timeout: "Timeout", untimeout: "Timeout removed", kick: "Kick", ban: "Ban", unban: "Unban",
@@ -41,7 +55,7 @@ const TITLES: Record<Case["kind"], string> = {
 };
 export const caseTitle = (c: Pick<Case, "kind">) => TITLES[c.kind];
 
-export function caseEmbed(c: Case): EmbedBuilder {
+export function caseEmbed(c: Case, evidence: Evidence | null = null): EmbedBuilder {
   const e = new EmbedBuilder()
     .setTitle(`${caseTitle(c)} | Case #${c.number}`)
     .setColor(COLOURS[c.kind] ?? 0x5b7f95)
@@ -52,6 +66,8 @@ export function caseEmbed(c: Case): EmbedBuilder {
   if (c.detail) e.addFields({ name: "Details", value: c.detail, inline: true });
   if (c.status !== "done") e.addFields({ name: "Status", value: c.status === "failed" ? "Failed, nothing was changed" : "Not confirmed: Discord did not answer", inline: true });
   e.addFields({ name: "Reason", value: escapeMarkdown(c.reason).slice(0, 1024) });
+  if (evidence) e.addFields({ name: "Message", value: shown(evidence.text) });
+  if (evidence?.files.length) e.addFields({ name: "Files", value: clip(evidence.files.map((f) => escapeMarkdown(f)).join(", "), 500) });
   return e;
 }
 
@@ -62,7 +78,9 @@ export async function postCase(guild: Guild, store: Store, c: Case): Promise<boo
   try {
     const channel = await guild.channels.fetch(id);
     if (!channel?.isTextBased()) return false;
-    await channel.send({ embeds: [caseEmbed(c)] });
+    // What was removed must not reappear where members can read it.
+    const hidden = "permissionsFor" in channel && channel.permissionsFor(guild.roles.everyone)?.has("ViewChannel") === false;
+    await channel.send({ embeds: [caseEmbed(c, hidden ? store.evidence<Evidence>(guild.id, c.number) : null)] });
     return true;
   } catch (e) {
     console.error(`Couldn't post in the log channel of server ${guild.id}:`, e instanceof Error ? e.message : e);
@@ -70,7 +88,7 @@ export async function postCase(guild: Guild, store: Store, c: Case): Promise<boo
   }
 }
 
-export function memberPort(guild: Guild, store: Store): MemberPort {
+export function memberPort(guild: Guild, store: Store, evidence?: Evidence): MemberPort {
   return {
     async dm(userId, text, caseNumber) {
       const appeal = new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`appeal:${guild.id}:${caseNumber}`).setLabel("Appeal").setStyle(ButtonStyle.Secondary));
@@ -99,7 +117,10 @@ export function memberPort(guild: Guild, store: Store): MemberPort {
       store.dropQuarantine(guild.id, id);
     },
     refused,
-    log: (c) => postCase(guild, store, c),
+    log: (c) => {
+      if (evidence) store.saveEvidence(guild.id, c.number, evidence, EVIDENCE_DAYS);
+      return postCase(guild, store, c);
+    },
   };
 }
 

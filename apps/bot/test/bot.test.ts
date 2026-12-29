@@ -129,3 +129,13 @@ test("env: empty optional lines are fine, errors never repeat the value", () => 
   assert.throws(() => readEnv({}), /DISCORD_TOKEN is missing/);
   assert.throws(() => readEnv({ DISCORD_TOKEN: "t", GUILD_ID: "secret" }), (e: Error) => /GUILD_ID/.test(e.message) && !e.message.includes("secret"));
 });
+
+test("only the test bot on the test server counts as a person", async () => {
+  const { isPerson } = await import("../src/context.ts");
+  const env = { TEST_MEMBER_ID: "55555", GUILD_ID: "11111" } as Parameters<typeof isPerson>[0];
+  assert.equal(isPerson(env, "11111", { id: "55555", bot: true }), true);
+  assert.equal(isPerson(env, "22222", { id: "55555", bot: true }), false);
+  assert.equal(isPerson(env, "11111", { id: "66666", bot: true }), false);
+  assert.equal(isPerson({ GUILD_ID: "11111" } as typeof env, "11111", { id: "55555", bot: true }), false);
+  assert.equal(isPerson(env, "22222", { id: "66666", bot: false }), true);
+});

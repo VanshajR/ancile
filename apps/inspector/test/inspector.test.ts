@@ -23,6 +23,17 @@ const server = http.createServer((req, res) => {
   if (req.url?.startsWith("/deep")) return go(`/deep${Number(req.url.slice(5)) + 1}`);
   if (req.url === "/token") return go(`/reset?token=${"a".repeat(30)}`);
   if (req.url === "/file") return res.writeHead(200, { "content-disposition": 'attachment; filename="cute.png"' }).end(Buffer.from("4d5a900003000000", "hex"));
+  if (req.url?.startsWith("/js-")) {
+    const script = {
+      "/js-late": "setTimeout(() => location.replace('/end'), 1200)",
+      "/js-hidden": "const k = ['loca', 'tion', '/e', 'nd']; window[k[0] + k[1]] = k[2] + k[3]",
+      "/js-drawn": "const i = document.createElement('input'); i.type = 'pass' + 'word'; document.body.append(i)",
+      "/js-file": "location.href = '/file'",
+      "/js-plain": "document.body.append('hello')",
+      "/js-stuck": "for (;;) {}",
+    }[req.url];
+    return res.writeHead(200, { "content-type": "text/html" }).end(`<body><p>${"An ordinary page. ".repeat(20)}</p><script>${script}</script>`);
+  }
   if (req.url === "/meta") return go("file:///etc/passwd");
   if (req.url === "/big") {
     res.writeHead(200);
@@ -69,6 +80,29 @@ test("loops, long chains, one-time links and other protocols stop", async () => 
   assert.equal((await inspectLink(`${base}/token`, local)).end, "personal link, not opened");
   assert.deepEqual(seen.slice(n), ["/token"], "the one-time link itself must not be visited");
   assert.equal((await inspectLink(`${base}/meta`, local)).end, "blocked");
+});
+
+const browser = process.env.OBSCURA_PATH;
+test("scripts are run to see where they lead", { skip: !browser && "needs OBSCURA_PATH", concurrency: true }, async (t) => {
+  const look = (path: string) => inspectLink(`${base}${path}`, { ...local, browser });
+  await Promise.all([
+    ...["/js-late", "/js-hidden"].map((p) => t.test(p, async () => {
+      const r = await look(p);
+      assert.deepEqual([r.hops.at(-1), r.end, r.login], [`${base}/end`, "ok", true]);
+    })),
+    t.test("a drawn login", async () => assert.equal((await look("/js-drawn")).login, true)),
+    t.test("a jump to a program", async () => assert.ok((await look("/js-file")).file?.danger.length)),
+    t.test("an ordinary page", async () => {
+      const r = await look("/js-plain");
+      assert.deepEqual([r.hops.length, r.end, r.login, r.scripted], [1, "ok", false, false]);
+    }),
+    t.test("a page that never finishes", async () => assert.equal((await look("/js-stuck")).end, "ok")),
+  ]);
+});
+
+test("a browser that is missing changes nothing", async () => {
+  const r = await inspectLink(`${base}/js-late`, { ...local, browser: "/no/such/program" });
+  assert.deepEqual([r.end, r.login, r.hops.length], ["ok", false, 1]);
 });
 
 test("downloads are recognised by content, and endless answers are cut", async () => {
@@ -136,4 +170,16 @@ test("pages: hidden parts, comments, odd spelling and quotes", () => {
   assert.deepEqual(p, { title: "Win & go", text: "Win & go 1 < 2 yes", login: true, scripted: false, next: "https://x.example/a?b=1&c=2", picture: "https://i.example/p.gif" });
   assert.equal(readPage(`<script>window.location = "https://x.example"</script>`).scripted, true);
   assert.equal(readPage(`<script>"<input type=password>"</script>`).login, false);
+});
+
+test("a picture is asked for as a picture, because Tenor and Giphy send a page to anyone who also takes those", async () => {
+  const asked: (string | undefined)[] = [];
+  const s = http.createServer((req, res) => (asked.push(req.headers.accept), res.end("x")));
+  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+  const url = new URL(`http://127.0.0.1:${(s.address() as AddressInfo).port}/`);
+  await get(url, { maxBytes: 100, timeoutMs: 5000, allowPrivate: true, picture: true });
+  await get(url, { maxBytes: 100, timeoutMs: 5000, allowPrivate: true });
+  s.close();
+  assert.doesNotMatch(asked[0]!, /html|\*\/\*/);
+  assert.match(asked[1]!, /html/);
 });

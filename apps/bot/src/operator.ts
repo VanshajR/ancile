@@ -545,7 +545,7 @@ export async function onRequest(bot: Bot, m: Message<true>): Promise<void> {
     ].filter(Boolean).join("\n");
     const planned = await bot.services.ask(m.guildId, () => plan(p, { request, about, lookups: lookups(r, seen), actions: Object.entries(ACTIONS).map(([n, a]) => ({ name: n, about: a.about, args: a.args })) }));
     if (!planned) return void (await say("The AI didn't give a usable answer. Nothing was changed."));
-    if (!planned.steps.length) return void (await say(planned.say || "I don't know how to do that."));
+    if (!planned.steps.length) return void (await say(`${planned.say || "I don't know how to do that."}\n-# Nothing was changed.`));
 
     const no = await refusals(r, planned.steps);
     if (no.length) return void (await say(`I can't do that. Nothing was changed.\n${no.map((x) => `- ${x}`).join("\n")}`));

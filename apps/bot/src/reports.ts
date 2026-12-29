@@ -1,8 +1,8 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, escapeMarkdown, LabelBuilder, messageLink, ModalBuilder, TextInputBuilder, TextInputStyle, type Guild, type GuildMember, type Message } from "discord.js";
 import { alertStaff, AMBER, BLUE } from "./alerts.ts";
-import { askStaff, isStaff, type Evidence } from "./cards.ts";
+import { askStaff, isStaff } from "./cards.ts";
 import { UserError, type Bot } from "./context.ts";
-import { caseTitle } from "./discord.ts";
+import { caseTitle, type Evidence } from "./discord.ts";
 import { askJudge, deepLook, quickLook } from "./look.ts";
 import { applyVerdict } from "./messages.ts";
 import { moderate } from "./moderate.ts";

@@ -41,6 +41,9 @@ severity: low = a nudge is enough, medium = should be removed, high = harmful or
 category "minors" = sexual content about minors, only that.`;
 
 export async function judge(p: Provider, i: JudgeInput): Promise<{ verdict: AiVerdict; tokens: number }> {
+  // Too many pictures: take them evenly, so a GIF's end is seen too.
+  const most = Math.min(8, p.maxImages ?? 8);
+  const images = i.images.length <= most ? i.images : Array.from({ length: most }, (_, n) => i.images[Math.round((n * (i.images.length - 1)) / (most - 1))]!);
   const parts = [
     `Rules of this server, written by its staff:\n${i.rules.trim() || "(none written)"}`,
     i.policies.length ? `More rules by staff:\n${i.policies.map((r) => `- ${r.name}: ${r.policy}`).join("\n")}` : "",
@@ -49,10 +52,10 @@ export async function judge(p: Provider, i: JudgeInput): Promise<{ verdict: AiVe
     i.before.length ? `Messages before it, for context only:\n${quote("context", i.before.map((m) => `${m.author}: ${m.text.slice(0, 500)}`).join("\n"))}` : "",
     i.facts.length ? `What the automatic checks found:\n${quote("findings", i.facts.map((f) => `- ${f}`).join("\n").slice(0, 6000))}` : "",
     i.report !== null ? `A member reported this message. Their reason may be wrong or unfair:\n${quote("report", i.report.slice(0, 500) || "(no reason given)")}` : "",
-    i.images.length ? `${p.sees ? `The ${i.images.length} picture(s) above belong to the message. Several can be moments of one GIF or video.` : "The message has pictures that you can't see."}` : "",
+    i.images.length ? `${p.sees ? `The ${images.length} picture(s) above belong to the message. Several can be moments of one GIF or video.` : "The message has pictures that you can't see."}` : "",
     `The message to judge, by ${i.message.author}:\n${quote("message", i.message.text.slice(0, 4000) || "(no text)")}`,
   ];
-  const r = await askJson(p, { system: JUDGE, text: parts.filter(Boolean).join("\n\n"), images: i.images.slice(0, 8), effort: "low" }, verdictSchema);
+  const r = await askJson(p, { system: JUDGE, text: parts.filter(Boolean).join("\n\n"), images, effort: "low" }, verdictSchema);
   return { verdict: r.data, tokens: r.tokens };
 }
 

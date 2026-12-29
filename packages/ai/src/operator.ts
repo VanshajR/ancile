@@ -59,6 +59,9 @@ ${lookups.map((t) => `- ${t.name}: ${t.about} args: ${shape(t.args)}`).join("\n"
 Steps:
 ${actions.map((t) => `- ${t.name}: ${t.about} args: ${shape(t.args)}`).join("\n")}`;
 
+/** Words of a finished deed. An answer without steps has done nothing, so it may not use them unasked. */
+const CLAIMS = /\b(?:done|deleted|removed|timed[ -]out|muted|banned|unbanned|kicked|warned|locked|unlocked|created|renamed|moved|changed|added|gave|given|set)\b/i;
+
 const MAX_TURNS = 10;
 const MAX_RESULT = 12_000;
 
@@ -66,6 +69,7 @@ export async function plan(p: Provider, o: { request: string; about: string; loo
   const sys = system(o.lookups, o.actions);
   const log: string[] = [];
   let tokens = 0;
+  let doubted = false;
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const text = [o.about, `The request:\n${o.request}`, log.length ? `So far:\n${log.join("\n")}` : "", turn === MAX_TURNS - 1 ? "This is your last turn: no more look-ups." : ""].filter(Boolean).join("\n\n");
     const r = await askJson(p, { system: sys, text, effort: "medium" }, reply);
@@ -84,7 +88,12 @@ export async function plan(p: Provider, o: { request: string; about: string; loo
       }
       continue;
     }
-    if (!("do" in r.data)) return { say: r.data.say, steps: [], tokens };
+    if (!("do" in r.data)) {
+      if (doubted || turn === MAX_TURNS - 1 || !CLAIMS.test(r.data.say)) return { say: r.data.say, steps: [], tokens };
+      doubted = true;
+      log.push(`You answered ${JSON.stringify(r.data.say)} without any steps, so nothing was done. If the request needs steps, send them now with "do". If not, answer again and don't say that you did something.`);
+      continue;
+    }
     const steps: Step[] = [];
     const wrong: string[] = [];
     for (const s of r.data.do) {

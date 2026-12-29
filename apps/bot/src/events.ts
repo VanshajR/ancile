@@ -1,6 +1,6 @@
 import { Events, MessageFlags, RESTJSONErrorCodes, type Client, type Interaction, type Message, type MessageReaction, type PartialMessageReaction, type PartialUser, type User } from "discord.js";
 import { commands, menuCommands } from "./commands/index.ts";
-import { errorText, UserError, type Bot } from "./context.ts";
+import { errorText, isPerson, UserError, type Bot } from "./context.ts";
 import { isApiError } from "./discord.ts";
 import { careFor } from "./jobs.ts";
 import { reactRole } from "./menus.ts";
@@ -51,7 +51,7 @@ async function onReaction(bot: Bot, r: MessageReaction | PartialMessageReaction,
 }
 
 async function onText(bot: Bot, m: Message): Promise<void> {
-  if (!m.inGuild() || m.author.bot || m.webhookId || m.system) return;
+  if (!m.inGuild() || !isPerson(bot.env, m.guildId, m.author) || m.webhookId || m.system) return;
   await onMessage(bot, m);
   if (await isTagged(bot, m)) await onRequest(bot, m);
 }

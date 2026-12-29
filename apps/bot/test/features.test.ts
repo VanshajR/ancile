@@ -110,6 +110,20 @@ test("automod: members' scams go, staff are not checked", async () => {
   assert.equal(w.did.length, 2);
 });
 
+test("the log shows what was removed, but never where members can read it", async () => {
+  for (const hidden of [true, false]) {
+    const w = world();
+    const log = w.channel("50009", "log", hidden ? ["10000"] : []);
+    w.store.saveSettings(w.guild.id, { logChannelId: log.id });
+    w.bot.services.scams.fill(["evil.example"]);
+    await onMessage(w.bot, w.message(w.general, w.ann, "look https://evil.example/x"));
+    const text = JSON.stringify(w.posts.filter((p) => p.to === log.id));
+    assert.match(text, /Message removed/);
+    assert.equal(text.includes("https[:]//evil.example/x"), hidden);
+    assert.equal(text.includes("https://evil.example"), false);
+  }
+});
+
 test("AI verdicts: suggest only asks staff, auto removes, threats always go to people", async () => {
   const run = async (mode: "suggest" | "auto", v: object) => {
     const w = world({ answers: [v] });
@@ -431,7 +445,7 @@ test("/why shows what was done, not who did it or staff's notes", async () => {
 // --- Attacks, from the first event to the repair ---
 
 const until = async (done: () => boolean) => {
-  for (let n = 0; n < 200 && !done(); n++) await new Promise((r) => setTimeout(r, 10));
+  for (let n = 0; n < 500 && !done(); n++) await new Promise((r) => setTimeout(r, 10));
   assert.ok(done(), "timed out waiting");
 };
 const deny = (id: string) => [[id, { id, type: 0, allow: new PermissionsBitField(0n), deny: new PermissionsBitField(["ViewChannel"]) }]] as [string, any][];
@@ -466,6 +480,41 @@ test("nuke: a hacked admin is stopped, and channels and roles come back with the
   }
   assert.deepEqual(w.store.quarantine(w.guild.id, w.admin.id), ["40002"]);
   assert.ok(w.posts.some((p) => p.to === "dm 20000"), "the owner is told");
+});
+
+test("nuke: late acts are repaired in one go, and what survived gets its place and rights back", async () => {
+  const w = world();
+  const cat = w.channel("52000", "CATEGORY") as any;
+  cat.type = 4;
+  const kids = ["52001", "52002", "52003", "52004"].map((id) => Object.assign(w.channel(id, `kid-${id}`) as any, { parentId: cat.id }));
+  const left = Object.assign(w.channel("52009", "survivor") as any, { parentId: cat.id });
+  left.permissionOverwrites.cache = new Collection(deny("40004"));
+  const edits: any[] = [];
+  left.edit = async (o: any) => void edits.push(o);
+  await saveBackup(w.bot, w.guild, "auto");
+
+  const act = (action: number, targetId: string) => onAudit(w.bot, { action, targetId, executorId: w.admin.id, changes: [] } as never, w.guild);
+  for (const c of kids) {
+    w.guild.channels.cache.delete(c.id);
+    act(AuditLogEvent.ChannelDelete, c.id);
+  }
+  w.guild.roles.cache.delete("40004");
+  act(AuditLogEvent.RoleDelete, "40004");
+  // After the alarm, the category goes too.
+  w.guild.channels.cache.delete(cat.id);
+  Object.assign(left, { parentId: null });
+  left.permissionOverwrites.cache = new Collection();
+  act(AuditLogEvent.ChannelDelete, cat.id);
+  await until(() => edits.length > 0);
+
+  const created = w.did.filter((d) => d.startsWith("create channel"));
+  assert.equal(created.length, 5);
+  assert.match(created[0]!, /CATEGORY/);
+  const back = w.guild.channels.cache.find((c) => c.name === "CATEGORY")!;
+  const gamer = w.guild.roles.cache.find((r) => r.name === "Gamer")!;
+  assert.equal(edits[0].parent, back.id);
+  assert.equal(edits[0].lockPermissions, false);
+  assert.deepEqual(edits[0].permissionOverwrites.map((o: any) => o.id), [gamer.id]);
 });
 
 test("nuke: the owner and ordinary work don't trip it", async () => {

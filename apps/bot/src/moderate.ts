@@ -2,7 +2,7 @@ import { type MemberAction } from "@ancile/core";
 import type { Guild, GuildMember } from "discord.js";
 import { runMemberAction, type Outcome } from "./actions.ts";
 import { UserError, type Bot } from "./context.ts";
-import { factsOf, findMember, memberPort } from "./discord.ts";
+import { factsOf, findMember, memberPort, type Evidence } from "./discord.ts";
 import { noteAct } from "./security.ts";
 
 export interface Order {
@@ -12,6 +12,8 @@ export interface Order {
   action: MemberAction;
   reason: string;
   quiet?: boolean;
+  /** The message it is about, for staff. */
+  evidence?: Evidence;
 }
 
 /** The single door for acting on a member: commands, buttons, automod and the AI operator all come through here. */
@@ -32,7 +34,7 @@ export async function moderate(bot: Bot, guild: Guild, o: Order): Promise<Outcom
     if (guild.ownerId !== actor.id && actor.roles.highest.position <= top) return { ok: false, why: "They held a role level with or above yours, so someone higher has to release them." };
   }
 
-  const out = await runMemberAction(bot.store, memberPort(guild, bot.store), {
+  const out = await runMemberAction(bot.store, memberPort(guild, bot.store, o.evidence), {
     guildId: guild.id,
     guildName: guild.name,
     staffName: o.by === "bot" ? "Ancile" : actor.user.username,

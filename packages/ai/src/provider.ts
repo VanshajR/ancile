@@ -28,6 +28,8 @@ export class NoAnswer extends Error {
 export interface Provider {
   readonly name: string;
   readonly sees: boolean;
+  /** The most pictures it takes at once, where that is known to be low. */
+  readonly maxImages?: number;
   ask(q: Question): Promise<Answer>;
 }
 
@@ -84,6 +86,8 @@ export function openAiCompatible(o: ProviderOptions): Provider {
   return {
     name: o.model,
     sees: o.vision,
+    // Groq refuses a question with more than three.
+    ...(new URL(url).hostname === "api.groq.com" && { maxImages: 3 }),
     async ask(q) {
       const images = o.vision ? (q.images ?? []) : [];
       const body = {
@@ -117,9 +121,39 @@ export function openAiCompatible(o: ProviderOptions): Provider {
   };
 }
 
+/** Leaves out closing brackets that close nothing. Some models write one too many. */
+function dropStray(text: string): string {
+  let out = "";
+  let quoted = false;
+  const open: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (quoted) {
+      if (c === "\\") out += text[i++];
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === "{" || c === "[") open.push(c === "{" ? "}" : "]");
+    else if ((c === "}" || c === "]") && open.at(-1) !== c) continue;
+    else if (c === "}" || c === "]") open.pop();
+    out += text[i] ?? "";
+  }
+  return out;
+}
+
 /** The first complete JSON object in a reply, whatever the model wrote around it. */
 export function findJson(text: string): unknown {
   const clean = text.replace(/<think>[\s\S]*?<\/think>/g, "");
+  const start = clean.indexOf("{");
+  if (start >= 0) {
+    const whole = clean.slice(start, clean.lastIndexOf("}") + 1);
+    for (const attempt of [whole, dropStray(whole)]) {
+      try {
+        return JSON.parse(attempt);
+      } catch {
+        // Something else stands around it. Looked for below.
+      }
+    }
+  }
   for (let from = clean.indexOf("{"); from >= 0; from = clean.indexOf("{", from + 1)) {
     let depth = 0;
     let quoted = false;
