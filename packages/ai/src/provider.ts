@@ -8,6 +8,8 @@ export interface Question {
   images?: string[];
   /** How much the model should think, where it supports that. */
   effort?: "low" | "medium";
+  /** Someone is waiting for this: when the service is at its limit for the minute, wait it out. */
+  patient?: boolean;
 }
 
 export interface Answer {
@@ -23,6 +25,9 @@ export class NoAnswer extends Error {
     this.tokens = tokens;
   }
 }
+
+/** The service takes no more questions for the moment. */
+export class AiBusy extends Error {}
 
 /** One question, one answer. All of Ancile's AI features need no more than this, so any model can be plugged in. */
 export interface Provider {
@@ -108,9 +113,10 @@ export function openAiCompatible(o: ProviderOptions): Provider {
         });
         if ((res.status === 429 || res.status >= 500) && attempt < 2) {
           await res.body?.cancel();
-          await new Promise((r) => setTimeout(r, Math.min(10, Number(res.headers.get("retry-after")) || 2 ** attempt) * 1000));
+          await new Promise((r) => setTimeout(r, Math.min(q.patient ? 60 : 10, Number(res.headers.get("retry-after")) || 2 ** attempt) * 1000));
           continue;
         }
+        if (res.status === 429) throw new AiBusy(`AI service answered 429: ${(await res.text()).slice(0, 200)}`);
         if (!res.ok) throw new Error(`AI service answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
         const r = chatReply.parse(await res.json());
         const c = r.choices[0]!;

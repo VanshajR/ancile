@@ -8,7 +8,7 @@ import { factsOf } from "./discord.ts";
 // What the steps of a request share: who asks, and the checks on their rights.
 
 /** The titles are what the model sees instead of the pattern. */
-export const id = z.string().regex(/^\d{5,20}$/).meta({ title: "id" });
+export const id = z.string().regex(/^(?:\d{5,20}|new:.{1,100})$/).meta({ title: "id" });
 export const users = z.array(id).min(1).max(200);
 export const reason = z.string().max(300).default("");
 export const permission = z.enum(Object.keys(PermissionFlagsBits).filter((p) => p !== "Administrator") as [PermissionName, ...PermissionName[]]).meta({ title: "permission" });
@@ -34,7 +34,7 @@ export interface Action<A extends z.ZodType = z.ZodType> {
   refuse(r: Run, a: z.output<A>): Promise<string | null> | string | null;
   /** Written by code, so the preview shows what will really happen and not what the model claims. */
   describe(a: z.output<A>, g: Guild): string;
-  run(r: Run, a: z.output<A>): Promise<{ done: string; undo?: Step[] }>;
+  run(r: Run, a: z.output<A>): Promise<{ done: string; undo?: Step[]; /** Id of what it created. */ made?: string }>;
 }
 export const action = <A extends z.ZodType>(a: Action<A>): Action => a as unknown as Action;
 

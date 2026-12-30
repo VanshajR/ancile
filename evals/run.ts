@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { judge, plan } from "@ancile/ai";
 import { readEnv } from "../apps/bot/src/env.ts";
 import { ACTIONS, hint } from "../apps/bot/src/operator.ts";
+import { newTrouble } from "../apps/bot/src/fresh.ts";
 import { Services } from "../apps/bot/src/services.ts";
 import { Store } from "@ancile/db";
 import { z } from "zod";
@@ -59,7 +60,7 @@ const requests = read<{ ask: string; steps: string[] }[]>("requests.json").filte
 let good = 0;
 await inTurns(requests, async (q) => {
   try {
-    const r = await plan(services.operator!, { request: q.ask, about: `${NOW}\n${hint(q.ask)}`, lookups, actions: Object.entries(ACTIONS).map(([name, a]) => ({ name, about: a.about, args: a.args })) });
+    const r = await plan(services.operator!, { request: q.ask, about: `${NOW}\n${hint(q.ask)}`, check: newTrouble, lookups, actions: Object.entries(ACTIONS).map(([name, a]) => ({ name, about: a.about, args: a.args })) });
     tokens += r.tokens;
     const got = [...new Set(r.steps.map((s) => s.name))].sort().join(", ");
     if (got === [...q.steps].sort().join(", ")) good++;

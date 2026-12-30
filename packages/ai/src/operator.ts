@@ -64,6 +64,9 @@ Rules:
 - You don't check permissions. The bot does that afterwards and shows the staff member a preview where needed. Never say something is done: it isn't yet.
 - For "everyone who ...", look the group up and name every id in one step. Leave out bots and the person asking unless they are meant too.
 - An id is a string of digits. "?" means it can be left out.
+- To use a role or channel that an earlier step in the same plan makes, write "new:" and its name as the id. "do" holds every step at once, there is no later turn. Example, for an artist role with its own channel:
+{"do":[{"name":"create_role","args":{"name":"Artist"}},{"name":"create_channel","args":{"name":"art","only":["new:Artist"]}}],"say":""}
+- Names, colors, emoji, wording: choose them yourself when they aren't given. The person sees the plan before it runs. Ask only when a wrong guess would do harm.
 - Write short, plain sentences.
 
 Look up:
@@ -78,7 +81,7 @@ const CLAIMS = /\b(?:done|deleted|removed|timed[ -]out|muted|banned|unbanned|kic
 const MAX_TURNS = 10;
 const MAX_RESULT = 12_000;
 
-export async function plan(p: Provider, o: { request: string; about: string; lookups: Lookup[]; actions: ActionSpec[]; onTokens?: (n: number) => void }): Promise<OperatorResult> {
+export async function plan(p: Provider, o: { request: string; about: string; lookups: Lookup[]; actions: ActionSpec[]; /** What is wrong with the plan as a whole. */ check?: (steps: Step[]) => string[]; onTokens?: (n: number) => void }): Promise<OperatorResult> {
   const sys = system(o.lookups, o.actions);
   const log: string[] = [];
   let tokens = 0;
@@ -86,7 +89,7 @@ export async function plan(p: Provider, o: { request: string; about: string; loo
   let looked = false;
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const text = [o.about, `The request:\n${o.request}`, log.length ? `So far:\n${log.join("\n")}` : "", turn === MAX_TURNS - 1 ? "This is your last turn: no more look-ups." : ""].filter(Boolean).join("\n\n");
-    const r = await askJson(p, { system: sys, text, effort: "medium" }, reply);
+    const r = await askJson(p, { system: sys, text, effort: "medium", patient: true }, reply);
     tokens += r.tokens;
     o.onTokens?.(r.tokens);
     if ("look" in r.data) {
@@ -108,7 +111,7 @@ export async function plan(p: Provider, o: { request: string; about: string; loo
       doubted = true;
       // Smaller models ask the person for things they could look up themselves.
       if (!looked && !CLAIMS.test(r.data.say)) {
-        log.push(`You answered ${JSON.stringify(r.data.say)} without looking anything up. If a look-up can tell you what is missing, send it now with "look". If the person has to say what they mean, or nothing on your lists fits, give your answer again.`);
+        log.push(`You answered ${JSON.stringify(r.data.say)} without looking anything up. If a look-up can tell you what is missing, send it now with "look". If only names, colors, emoji, wording or how many are missing, choose them yourself (a handful of common ones) and send the steps with "do": the person sees them before anything happens. Only if it is unclear who or what should be acted on, or nothing on your lists fits, give your answer again.`);
         continue;
       }
       log.push(`You answered ${JSON.stringify(r.data.say)} without any steps, so nothing was done. If the request needs steps, send them now with "do". If not, answer again and don't say that you did something.`);
@@ -123,6 +126,7 @@ export async function plan(p: Provider, o: { request: string; about: string; loo
       else if (!parsed!.success) wrong.push(`${s.name}: ${z.prettifyError(parsed!.error).slice(0, 400)}`);
       else steps.push({ name: s.name, args: parsed!.data });
     }
+    if (!wrong.length) wrong.push(...(o.check?.(steps) ?? []));
     if (!wrong.length) return { say: r.data.say, steps, tokens };
     // All or nothing: half a plan could do harm.
     log.push(`Your steps were refused, none were run: ${wrong.join(" ")}`);

@@ -145,7 +145,7 @@ export class Services {
   }
 
   /** Runs an AI question on a server's budget. Null when there is no answer, for whatever reason: then people decide. */
-  async ask<T>(guildId: string, work: () => Promise<{ tokens: number } & T>): Promise<T | null> {
+  async ask<T>(guildId: string, work: () => Promise<{ tokens: number } & T>, failed?: (e: unknown) => void): Promise<T | null> {
     if (!this.hasBudget(guildId)) return null;
     try {
       const r = await work();
@@ -153,6 +153,7 @@ export class Services {
       return r;
     } catch (e) {
       if (e instanceof NoAnswer) this.#store.addTokens(guildId, e.tokens);
+      failed?.(e);
       console.error("AI gave no answer:", errorText(e));
       return null;
     }

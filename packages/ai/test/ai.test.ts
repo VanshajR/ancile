@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { z } from "zod";
-import { anthropic, askJson, findJson, judge, NoAnswer, openAiCompatible, plan, writeRule, type Provider, type Question } from "../src/index.ts";
+import { AiBusy, anthropic, askJson, findJson, judge, NoAnswer, openAiCompatible, plan, writeRule, type Provider, type Question } from "../src/index.ts";
 
 function fake(...answers: string[]): Provider & { asked: Question[] } {
   const asked: Question[] = [];
@@ -113,4 +113,24 @@ test("judge: a model that takes few pictures gets them spread from first to last
   assert.deepEqual(p.asked[0]!.images, ["1", "4", "7"]);
   assert.match(p.asked[0]!.text, /The 3 picture/);
   assert.equal(openAiCompatible({ model: "m", apiKey: "", baseUrl: "https://api.groq.com/openai/v1", vision: true }).maxImages, 3);
+});
+
+test("a service at its limit is waited for when someone is waiting, and then named as busy", async () => {
+  let hits = 0;
+  const real = globalThis.fetch;
+  const waits: number[] = [];
+  const realTimer = globalThis.setTimeout;
+  globalThis.fetch = (async () => (hits++, new Response("limit", { status: 429, headers: { "retry-after": "31" } }))) as typeof fetch;
+  globalThis.setTimeout = ((f: () => void, ms: number) => (waits.push(ms), realTimer(f, 0))) as unknown as typeof setTimeout;
+  try {
+    const p = openAiCompatible({ model: "m", apiKey: "k", baseUrl: "https://ai.test/v1", vision: false });
+    await assert.rejects(p.ask({ system: "", text: "", patient: true }), AiBusy);
+    assert.deepEqual([hits, waits], [3, [31_000, 31_000]]);
+    waits.length = 0;
+    await assert.rejects(p.ask({ system: "", text: "" }), AiBusy);
+    assert.deepEqual(waits, [10_000, 10_000]);
+  } finally {
+    globalThis.fetch = real;
+    globalThis.setTimeout = realTimer;
+  }
 });

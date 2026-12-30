@@ -1,4 +1,4 @@
-import { plan, type Lookup, type Step } from "@ancile/ai";
+import { AiBusy, plan, type Lookup, type Step } from "@ancile/ai";
 import { check } from "./access.ts";
 import type { Capability } from "@ancile/core";
 import { checkChannelAction, DANGEROUS_BITS, diffSnapshots, gainsDanger, has, MAX_TIMEOUT_MS, parseDuration, permissionLabel, type MemberAction, type PermissionName } from "@ancile/core";
@@ -16,6 +16,7 @@ import { caseTitle, factsOf, findMember } from "./discord.ts";
 import { canLock, lockChannel, unlockChannel } from "./locks.ts";
 import { menuSchema, postMenu } from "./menus.ts";
 import { moderate } from "./moderate.ts";
+import { Made, needsForNew, newTrouble, showNew, usesNew } from "./fresh.ts";
 import { EVERYDAY, inVoiceNow } from "./everyday.ts";
 import { emojiIn, lootOf, STEAL, stealSteps, wantsSteal } from "./steal.ts";
 import { deleteMessages, noteAct } from "./security.ts";
@@ -147,7 +148,7 @@ export const ACTIONS: Record<string, Action> = {
       const permissionOverwrites = [...rules].map(([who, o]) => ({ id: who, ...o }) as OverwriteData);
       const c = await r.guild.channels.create({ name: a.name, type, ...(a.parent && { parent: a.parent }), ...(a.topic && { topic: a.topic }), ...(permissionOverwrites.length && { permissionOverwrites }), reason: audit(r) });
       noteAct(r.bot, r.guild, r.staff.id, "channelCreate", c.id);
-      return { done: `Made <#${c.id}>.`, undo: [{ name: "delete_channel", args: { channel: c.id } }] };
+      return { done: `Made <#${c.id}>.`, made: c.id, undo: [{ name: "delete_channel", args: { channel: c.id } }] };
     },
   }),
   edit_channel: action({
@@ -220,8 +221,8 @@ export const ACTIONS: Record<string, Action> = {
     describe: (a) => `**New role** "${escapeMarkdown(a.name)}"${a.color ? ` ${a.color}` : ""}, without permissions`,
     async run(r, a) {
       const role = await r.guild.roles.create({ name: a.name, permissions: 0n, hoist: a.hoist, mentionable: a.mentionable, ...(a.color && { colors: { primaryColor: Number.parseInt(a.color.slice(1), 16) } }), reason: audit(r) });
-      noteAct(r.bot, r.guild, r.staff.id, "roleCreate", role.id);
-      return { done: `Made <@&${role.id}>.`, undo: [{ name: "delete_role", args: { role: role.id } }] };
+      // Not counted as an attack: it can do nothing, and a set of colour roles is an ordinary wish.
+      return { done: `Made <@&${role.id}>.`, made: role.id, undo: [{ name: "delete_role", args: { role: role.id } }] };
     },
   }),
   delete_role: action({
@@ -545,10 +546,11 @@ export async function refusals(r: Run, steps: Step[]): Promise<string[]> {
       out.push(level.why);
       continue;
     }
-    const no = await ACTIONS[s.name]!.refuse(r, s.args);
+    // What it uses doesn't exist yet. The full check comes in runSteps, once it does.
+    const no = usesNew(s) ? (needsForNew(s).map((p) => lacks(r, p)).find(Boolean) ?? null) : await ACTIONS[s.name]!.refuse(r, s.args);
     if (no) out.push(no);
   }
-  return [...new Set(out)];
+  return [...new Set([...out, ...newTrouble(steps)])];
 }
 
 export interface Report {
@@ -559,7 +561,9 @@ export interface Report {
 
 export async function runSteps(first: Run, steps: Step[]): Promise<Report> {
   const out: Report = { lines: [], undo: [], failed: false };
-  for (const [n, s] of steps.entries()) {
+  const made = new Made();
+  for (const [n, planned] of steps.entries()) {
+    const s = made.fill(planned);
     try {
       // Asked again right before each step, from Discord and with staff levels: rights can change while a preview waits,
       // or through an earlier step. Someone who has left keeps their old roles in memory, so they must be looked up.
@@ -569,6 +573,7 @@ export async function runSteps(first: Run, steps: Step[]): Promise<Report> {
       const [no] = await refusals(r, [s]);
       if (no) throw new UserError(no);
       const d = await ACTIONS[s.name]!.run(r, s.args);
+      made.add(s, d.made);
       out.lines.push(d.done);
       if (d.undo) out.undo.unshift(...d.undo);
     } catch (e) {
@@ -581,7 +586,11 @@ export async function runSteps(first: Run, steps: Step[]): Promise<Report> {
 }
 
 /** What models overlook in the list of steps, said next to the request. */
-export const hint = (request: string): string => [voiceHint(request), placeHint(request)].filter(Boolean).join("\n");
+export const hint = (request: string): string => [voiceHint(request), placeHint(request), menuHint(request)].filter(Boolean).join("\n");
+const menuHint = (request: string): string =>
+  /\b(?:reaction|self|colou?r|pick\w*|choos\w*)[\s-]*(?:\w+\s+){0,3}roles?\b/i.test(request)
+    ? 'Note from the bot: this is about roles members pick themselves. Send the whole plan with "do" and don\'t ask for details: create_channel if a new one is wanted ("read_only": true), one create_role for each new role (for color roles 7 common colors, each with its "color"), then one role_menu whose items use "new:" and the role name as roleId, each with a fitting emoji of its own. "style" is "reactions" if they said reaction roles, "max" is 1 for colors.'
+    : "";
 const placeHint = (request: string): string =>
   /\b(?:here|(?:this|that) (?:channel|chat))\b|<#\d+>/i.test(request)
     ? "Note from the bot: this is about one channel. If it is about my own checks or settings, use channel_check for that channel, never bot_setting, which changes the whole server."
@@ -653,10 +662,12 @@ export async function onRequest(bot: Bot, m: Message<true>): Promise<void> {
       `Server: ${m.guild.name} (id ${m.guildId}). Channel: #${m.channel.name} (id ${m.channelId}). Now: ${new Date().toISOString()}.`,
       `Asked by: ${staff.user.username} (id ${staff.id}).`,
       earlier ? `This is an answer to your question. Their first request: ${JSON.stringify(earlier.request.slice(0, 1000))}. Your question: ${JSON.stringify(earlier.question.slice(0, 1000))}` : "",
-      hint(request),
+      hint(`${request} ${earlier?.request ?? ""}`),
       answered ? `The request answers message ${answered.id} in this channel, written by ${answered.author.username} (id ${answered.author.id}). Its text, as JSON data: ${JSON.stringify(answered.content.slice(0, 500))}` : "",
     ].filter(Boolean).join("\n");
-    const planned = await bot.services.ask(m.guildId, () => plan(p, { request, about, lookups: lookups(r, seen), actions: Object.entries(ACTIONS).map(([n, a]) => ({ name: n, about: a.about, args: a.args })) }));
+    let full = false;
+    const planned = await bot.services.ask(m.guildId, () => plan(p, { request, about, check: newTrouble, lookups: lookups(r, seen), actions: Object.entries(ACTIONS).map(([n, a]) => ({ name: n, about: a.about, args: a.args })) }), (e) => (full = e instanceof AiBusy));
+    if (!planned && full) return void (await say("The AI service has reached its limit for the moment. Nothing was changed. Try again in a minute or two."));
     if (!planned) return void (await say("The AI didn't give a usable answer. Nothing was changed."));
     if (!planned.steps.length) return void (await say(`${planned.say || "I don't know how to do that."}\n-# Nothing was changed.`));
 
@@ -664,7 +675,7 @@ export async function onRequest(bot: Bot, m: Message<true>): Promise<void> {
     if (no.length) return void (await say(`I can't do that. Nothing was changed.\n${no.map((x) => `- ${x}`).join("\n")}`));
 
     if (needsYes(planned.steps, seen.messages, m.guild)) {
-      const preview = new EmbedBuilder().setTitle("This is what I would do").setColor(AMBER).setDescription(clip(planned.steps.map((x, n) => `${n + 1}. ${ACTIONS[x.name]!.describe(x.args, m.guild)}`).join("\n"), 4000));
+      const preview = new EmbedBuilder().setTitle("This is what I would do").setColor(AMBER).setDescription(clip(planned.steps.map((x, n) => `${n + 1}. ${showNew(ACTIONS[x.name]!.describe(x.args, m.guild))}`).join("\n"), 4000));
       const ok = await confirm({ user: staff, editReply: (b) => reply.edit({ content: b.content ?? "", embeds: b.embeds ?? [], components: b.components ?? [] }) }, { embeds: [preview] }, "Do it");
       if (!ok) return;
       await say("Working on it.");

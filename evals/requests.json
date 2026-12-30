@@ -15,5 +15,7 @@
   { "ask": "let bob see and post in general even if others can't", "steps": ["channel_access"] },
   { "ask": "disable anti flood for this channel", "steps": ["channel_check"] },
   { "ask": "turn the spam protection off for the whole server", "steps": ["bot_setting"] },
-  { "ask": "let people post discord invites in here", "steps": ["channel_check"] }
+  { "ask": "let people post discord invites in here", "steps": ["channel_check"] },
+  { "ask": "set up reaction roles in a new public channel and roles for color roles", "steps": ["create_channel", "create_role", "role_menu"] },
+  { "ask": "make a VIP role and a channel only VIPs can see", "steps": ["create_channel", "create_role"] }
 ]
