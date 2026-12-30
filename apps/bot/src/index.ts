@@ -21,7 +21,7 @@ try {
 const store = new Store(env.DATABASE_PATH);
 const I = GatewayIntentBits;
 const client = new Client({
-  intents: [I.Guilds, I.GuildMembers, I.GuildModeration, I.GuildExpressions, I.GuildInvites, I.GuildMessages, I.GuildMessageReactions, I.MessageContent],
+  intents: [I.Guilds, I.GuildMembers, I.GuildModeration, I.GuildExpressions, I.GuildInvites, I.GuildMessages, I.GuildMessageReactions, I.MessageContent, I.GuildVoiceStates, I.GuildScheduledEvents],
   // Without these, reactions on older messages and edits of them aren't reported.
   partials: [Partials.Message, Partials.Reaction, Partials.User],
   // Nothing the bot posts can ping anyone unless that one message says so.

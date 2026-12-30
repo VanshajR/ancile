@@ -6,6 +6,7 @@ import { errorText, type Bot } from "./context.ts";
 import { banPort, caseTitle } from "./discord.ts";
 import { endTempRoles } from "./menus.ts";
 import { sweepSecurity } from "./security.ts";
+import { askSetup } from "./setup.ts";
 import { endDueBans } from "./tempbans.ts";
 
 const HOUR = 3_600_000;
@@ -15,6 +16,7 @@ const BACKUP_EVERY = 12 * HOUR;
 /** Keeps invites known (to tell our own from others) and makes the scheduled backup when it is due. */
 export async function careFor(bot: Bot, guild: Guild): Promise<void> {
   await ensureChannels(bot, guild);
+  await askSetup(bot, guild).catch((e) => console.error(`Setup card in server ${guild.id}:`, errorText(e)));
   await guild.invites.fetch().catch(() => undefined);
   if (guild.features.includes("VANITY_URL")) await guild.fetchVanityData().catch(() => undefined);
   if (!bot.store.settings(guild.id).backups.enabled) return;

@@ -10,6 +10,7 @@ import { errorText } from "../context.ts";
 import type { Command } from "../discord.ts";
 import { inputOf, rulesOf } from "../look.ts";
 import { checkGiveable, given } from "./security.ts";
+import { exceptionsText } from "../tuning.ts";
 import { UserError, type CommandDef, type Context } from "./types.ts";
 
 const base = (name: string, about: string) =>
@@ -37,6 +38,7 @@ function automodView(i: Command, bot: Context): EmbedBuilder {
       `**Follow links to where they end:** ${onOff(a.followLinks)}${a.followLinks ? inspector : ""}`,
       `**Sites always allowed:** ${a.allowDomains.map((d) => `\`${d}\``).join(" ") || "none added"}`,
       `**Not checked:** ${[...a.ignoreChannelIds.map((c) => `<#${c}>`), ...a.ignoreRoleIds.map((r) => `<@&${r}>`)].join(" ") || "nothing"} (staff never are)`,
+      ...(exceptionsText(bot.store.settings(i.guildId), ["slurs", "scams", "invites", "files", "nsfw", "links", "ai"]) ? [`**Off in single channels:** ${exceptionsText(bot.store.settings(i.guildId), ["slurs", "scams", "invites", "files", "nsfw", "links", "ai"])}`] : []),
       `**Own rules:** ${rulesOf(bot, i.guildId).length}, see /rule list`,
     ].join("\n").slice(0, 4000),
   );

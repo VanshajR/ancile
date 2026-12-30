@@ -9,6 +9,7 @@ import { reactRole } from "./menus.ts";
 import { onEdit, onMessage } from "./messages.ts";
 import { isTagged, onRequest } from "./operator.ts";
 import { isPress, onPress } from "./presses.ts";
+import { hideFromQuarantine } from "./setup.ts";
 import { onAudit, onJoin, structureChanged } from "./security.ts";
 
 /** What to tell the person. Anything unexpected goes to the console, not to them. */
@@ -77,6 +78,7 @@ export function listen(bot: Bot): void {
   client.on(Events.GuildAuditLogEntryCreate, safe("Anti-nuke", (entry, guild) => onAudit(bot, entry, guild)));
   client.on(Events.GuildCreate, safe("First backup", (g) => careFor(bot, g)));
   for (const e of [Events.ChannelCreate, Events.ChannelDelete] as const) client.on(e, safe("Backup", (c) => "guild" in c && structureChanged(bot, c.guild)));
+  client.on(Events.ChannelCreate, safe("Quarantine", (c) => hideFromQuarantine(bot, c)));
   client.on(Events.ChannelUpdate, safe("Backup", (_old, c) => "guild" in c && structureChanged(bot, c.guild)));
   for (const e of [Events.GuildRoleCreate, Events.GuildRoleDelete] as const) client.on(e, safe("Backup", (r) => structureChanged(bot, r.guild)));
   client.on(Events.GuildRoleUpdate, safe("Backup", (_old, r) => structureChanged(bot, r.guild)));

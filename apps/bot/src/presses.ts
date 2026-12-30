@@ -7,6 +7,7 @@ import { chooseRoles, pressRole } from "./menus.ts";
 import { moderate } from "./moderate.ts";
 import { undo } from "./operator.ts";
 import { appealForm, fileAppeal, fileReport, settleAppeal } from "./reports.ts";
+import { makeQuarantine, onSetup, setLevelRoles, switchLevels } from "./setup.ts";
 import { endRaid } from "./security.ts";
 import { checkCode, codeForm, newCode } from "./verify.ts";
 
@@ -65,9 +66,13 @@ export const presses: Record<string, PressHandler> = {
   },
   undo: async (i, [id], bot) => {
     const m = memberOf(i);
-    if (!isStaff(m) && !m.permissions.any(["ManageChannels", "ManageRoles"])) throw new UserError("Only staff can undo this.");
+    if (!isStaff(m) && !m.permissions.any(["ManageChannels", "ManageRoles", "ManageGuild", "MoveMembers", "MuteMembers", "DeafenMembers", "ManageNicknames", "ManageThreads", "PinMessages", "ManageEvents", "ManageGuildExpressions", "CreateGuildExpressions"])) throw new UserError("Only staff can undo this.");
     await decide(i, () => undo(bot, m.guild, m, Number(id)));
   },
+
+  "setup-level": (i, [level], bot) => onSetup(i, bot, (g) => setLevelRoles(bot, g, level!, i.isRoleSelectMenu() ? i.values : [])),
+  "setup-levels": (i, [on], bot) => onSetup(i, bot, (g) => switchLevels(bot, g, on === "on")),
+  "setup-quarantine": (i, _args, bot) => onSetup(i, bot, (g) => makeQuarantine(bot, g)),
 
   // Works in DMs too: that is where banned people press it.
   appeal: async (i, [guildId, number]) => {
@@ -113,7 +118,7 @@ export const presses: Record<string, PressHandler> = {
   },
 };
 
-export const isPress = (i: Interaction): i is Press => i.isButton() || i.isModalSubmit() || i.isStringSelectMenu();
+export const isPress = (i: Interaction): i is Press => i.isButton() || i.isModalSubmit() || i.isStringSelectMenu() || i.isRoleSelectMenu();
 
 export async function onPress(i: Press, bot: Bot): Promise<void> {
   const [name = "", ...args] = i.customId.split(":");

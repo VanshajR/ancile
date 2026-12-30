@@ -2,7 +2,7 @@ import { decide, findLinks, ruleApplies, type AiVerdict, type Hit } from "@ancil
 import type { Message, PartialMessage } from "discord.js";
 import { askStaff, isStaff, removeMessage } from "./cards.ts";
 import { isPerson, type Bot } from "./context.ts";
-import { askJudge, deepLook, inputOf, quickLook, rulesOf } from "./look.ts";
+import { askJudge, deepLook, inputOf, placesOf, quickLook, rulesOf, settingsAt } from "./look.ts";
 import { moderate } from "./moderate.ts";
 import { deleteMessages, onHeat } from "./security.ts";
 
@@ -24,7 +24,7 @@ async function act(bot: Bot, m: Message<true>, hit: Hit, facts: string[] = []): 
 
 /** Carries out what the settings allow for an AI verdict. True when the message was removed. */
 export async function applyVerdict(bot: Bot, m: Message<true>, v: AiVerdict, facts: string[], title: string, report?: { reason: string; count: string }): Promise<boolean> {
-  const s = bot.store.settings(m.guildId);
+  const s = settingsAt(bot, m);
   const d = decide(v, { mode: s.ai.mode, maxTimeoutHours: s.ai.maxTimeoutHours });
   const minors = v.category === "minors";
   // The card first: once the message is gone, its text can't be read again.
@@ -48,6 +48,7 @@ export async function onMessage(bot: Bot, m: Message<true>): Promise<void> {
         links: findLinks(m.content).length,
       },
       s.heat.sensitivity,
+      (s.exceptions.flood ?? []).some((c) => placesOf(m).includes(c)),
     );
     // Staff may talk fast. A staff account that suddenly posts one link everywhere is stopped like any other.
     if (v.trip === "hacked" || (v.trip === "spam" && !free)) return onHeat(bot, m, v);
@@ -63,7 +64,7 @@ export async function onEdit(bot: Bot, before: Message | PartialMessage, m: Mess
 }
 
 async function check(bot: Bot, m: Message<true>): Promise<void> {
-  const s = bot.store.settings(m.guildId);
+  const s = settingsAt(bot, m);
   const quick = quickLook(bot, m);
   if (quick.hit) return act(bot, m, quick.hit);
 

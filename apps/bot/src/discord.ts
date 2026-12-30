@@ -102,9 +102,12 @@ export function memberPort(guild: Guild, store: Store, evidence?: Evidence): Mem
     async quarantine(id, reason) {
       const m = await guild.members.fetch({ user: id, force: true });
       const mine = guild.members.me!.roles.highest.position;
-      const off = m.roles.cache.filter((r) => r.id !== guild.id && !r.managed && r.position < mine);
+      const hidden = guild.roles.cache.get(store.settings(guild.id).quarantineRoleId ?? "");
+      const off = m.roles.cache.filter((r) => r.id !== guild.id && r.id !== hidden?.id && !r.managed && r.position < mine);
       store.saveQuarantine(guild.id, id, [...off.keys()]);
-      await m.roles.set(m.roles.cache.filter((r) => r.id !== guild.id && !off.has(r.id)), reason);
+      const keep = m.roles.cache.filter((r) => r.id !== guild.id && !off.has(r.id));
+      if (hidden && hidden.position < mine) keep.set(hidden.id, hidden);
+      await m.roles.set(keep, reason);
       // Refused when a role we can't touch still gives them Administrator. The roles above are off either way.
       await m.timeout(MAX_TIMEOUT_MS, reason).catch((e) => console.error(`Quarantine: couldn't time out ${id}:`, e instanceof Error ? e.message : e));
     },
@@ -113,6 +116,8 @@ export function memberPort(guild: Guild, store: Store, evidence?: Evidence): Mem
       const mine = guild.members.me!.roles.highest.position;
       const back = (store.quarantine(guild.id, id) ?? []).filter((r) => (guild.roles.cache.get(r)?.position ?? Infinity) < mine);
       if (back.length) await m.roles.add(back, reason);
+      const { quarantineRoleId } = store.settings(guild.id);
+      if (quarantineRoleId && m.roles.cache.has(quarantineRoleId)) await m.roles.remove(quarantineRoleId, reason);
       await m.timeout(null, reason);
       store.dropQuarantine(guild.id, id);
     },

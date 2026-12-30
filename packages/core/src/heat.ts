@@ -55,7 +55,8 @@ export class HeatWatch {
   readonly #stopped = new Map<string, number>();
   readonly #swept = new Map<string, number>();
 
-  record(guildId: string, m: MessageFacts, sens: Sensitivity): HeatVerdict {
+  /** `calm` = floods are allowed where this was posted. One link in many channels still counts. */
+  record(guildId: string, m: MessageFacts, sens: Sensitivity, calm = false): HeatVerdict {
     const key = `${guildId}:${m.authorId}`;
     if (m.at - (this.#stopped.get(key) ?? -Infinity) < LATE) {
       this.#swept.set(m.id, m.at);
@@ -63,14 +64,14 @@ export class HeatWatch {
     }
     const p = this.#people.get(key) ?? { heat: 0, at: m.at, recent: [] };
     p.recent = p.recent.filter((r) => m.at - r.at < WINDOW);
-    p.heat = Math.max(0, p.heat - ((m.at - p.at) / 1000) * COOLING_PER_SECOND) + messageHeat(m, p.recent) * FACTOR[sens];
+    p.heat = Math.max(0, p.heat - ((m.at - p.at) / 1000) * COOLING_PER_SECOND) + (calm ? 0 : messageHeat(m, p.recent) * FACTOR[sens]);
     p.at = m.at;
     p.recent.push(m);
     this.#people.set(key, p);
 
     const twins = p.recent.filter((r) => (r.links || r.attachments.length) && print(r) === print(m));
     const hacked = new Set(twins.map((r) => r.channelId)).size >= HACKED_CHANNELS;
-    if (!hacked && p.heat < MAX) return { trip: null, messages: [] };
+    if (!hacked && (calm || p.heat < MAX)) return { trip: null, messages: [] };
     this.#people.delete(key);
     return { trip: hacked ? "hacked" : "spam", messages: p.recent.map(({ id, channelId }) => ({ id, channelId })) };
   }

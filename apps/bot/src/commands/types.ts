@@ -1,4 +1,4 @@
-import type { ButtonInteraction, ContextMenuCommandBuilder, MessageContextMenuCommandInteraction, ModalSubmitInteraction, SharedSlashCommand, StringSelectMenuInteraction } from "discord.js";
+import type { ButtonInteraction, ContextMenuCommandBuilder, MessageContextMenuCommandInteraction, ModalSubmitInteraction, RoleSelectMenuInteraction, SharedSlashCommand, StringSelectMenuInteraction } from "discord.js";
 import type { Bot } from "../context.ts";
 import type { Command } from "../discord.ts";
 
@@ -16,7 +16,7 @@ export interface MenuCommandDef {
   run(i: MessageContextMenuCommandInteraction<"cached">, bot: Bot): Promise<void>;
 }
 
-export type Press = ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction;
+export type Press = ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction | RoleSelectMenuInteraction;
 
 /**
  * Handles buttons, forms and menus whose id starts with this name: "name:arg:arg".

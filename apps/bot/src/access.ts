@@ -18,7 +18,7 @@ export function need(bot: Bot, m: GuildMember, cap: Capability): void {
 
 /** Only the owner and administrators change who may do what, so nobody can raise their own level. */
 export function needAdmin(m: GuildMember): void {
-  if (m.guild.ownerId !== m.id && !m.permissions.has(PermissionFlagsBits.Administrator)) throw new UserError("Only the server owner and administrators can change staff levels.");
+  if (m.guild.ownerId !== m.id && !m.permissions.has(PermissionFlagsBits.Administrator)) throw new UserError("Only the server owner and administrators can change this.");
 }
 
 /** Tells the log channel who changed staff levels. */

@@ -11,8 +11,12 @@ Ancile doesn't ask for Administrator. `/setup` tells you when one of these is mi
 | Manage Roles | Quarantine, role menus, locking channels, restoring roles |
 | Manage Channels | Locking, slow mode, restoring channels |
 | Manage Webhooks | Removing webhooks made in an attack |
-| Manage Expressions | Restoring emoji |
+| Create and Manage Expressions | Restoring emoji, copying, renaming and deleting them on request |
 | Manage Server | Pausing invites in a raid, telling own invites from others, `/automod sync` |
+| Move, Mute, Deafen Members, Connect | On request: disconnect, move, mute and deafen in voice |
+| Manage Nicknames | On request: nicknames |
+| Pin Messages, Manage Threads, Create Threads, Send Messages in Threads | On request: pins and threads |
+| Create Invite, Create and Manage Events, Create Polls | On request: invites, events and polls |
 | View Audit Log | Anti-nuke: who did what |
 
 A bot can only give roles permissions it has itself. To restore a role that had more than these, it leaves out what it can't give and says so.

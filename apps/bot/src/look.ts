@@ -1,5 +1,5 @@
 import { judge } from "@ancile/ai";
-import { checkMessage, customRuleSchema, findLinks, isPicturePage, ruleApplies, type AiVerdict, type CustomRule, type Hit, type RuleInput } from "@ancile/core";
+import { checkMessage, customRuleSchema, findLinks, isPicturePage, ruleApplies, type AiVerdict, type CustomRule, type Hit, type RuleInput, settingsIn } from "@ancile/core";
 import type { Message } from "discord.js";
 import type { FileReport } from "../../inspector/src/file.ts";
 import type { LinkReport } from "../../inspector/src/link.ts";
@@ -24,6 +24,10 @@ export function rulesOf(bot: Bot, guildId: string): { id: number; rule: CustomRu
   });
 }
 
+/** The settings that count where this message was posted. */
+export const settingsAt = (bot: Bot, m: Message<true>) => settingsIn(bot.store.settings(m.guildId), placesOf(m));
+export const placesOf = (m: Message<true>) => [m.channelId, m.channel.isThread() ? m.channel.parentId : null];
+
 const adult = (m: Message<true>) => {
   const c = m.channel.isThread() ? m.channel.parent : m.channel;
   return Boolean(c && "nsfw" in c && c.nsfw);
@@ -32,7 +36,7 @@ const adult = (m: Message<true>) => {
 /** The fixed checks. Instant, and enough for most messages. */
 export function quickLook(bot: Bot, m: Message<true>, input = inputOf(m)) {
   const own = new Set([...m.guild.invites.cache.keys(), m.guild.vanityURLCode ?? ""].map((c) => c.toLowerCase()));
-  return checkMessage(input, bot.store.settings(m.guildId), rulesOf(bot, m.guildId).map((r) => r.rule), { isScamHost: (h) => bot.services.scams.has(h), ownInvites: own });
+  return checkMessage(input, settingsAt(bot, m), rulesOf(bot, m.guildId).map((r) => r.rule), { isScamHost: (h) => bot.services.scams.has(h), ownInvites: own });
 }
 
 export interface DeepLook {
@@ -57,7 +61,7 @@ function linkFacts(l: LinkReport): { facts: string[]; odd: boolean } {
 
 /** Opens links and files. Takes seconds, so it runs after the quick look has let the message stand. */
 export async function deepLook(bot: Bot, m: Message<true>, everything: boolean): Promise<DeepLook> {
-  const s = bot.store.settings(m.guildId);
+  const s = settingsAt(bot, m);
   const out: DeepLook = { hit: null, facts: [], odd: false, images: [] };
   if (!bot.services.inspects) return out;
   const wantPictures = s.automod.nsfw || everything || s.ai.mode !== "off";
@@ -123,7 +127,7 @@ const clip = (s: string) => s.slice(0, 500);
 /** Null when there is no AI, no budget, or no usable answer. */
 export async function askJudge(bot: Bot, m: Message<true>, deep: Pick<DeepLook, "facts" | "images">, report: string | null): Promise<AiVerdict | null> {
   const p = bot.services.judge;
-  const s = bot.store.settings(m.guildId);
+  const s = settingsAt(bot, m);
   if (!p || s.ai.mode === "off" || !bot.services.hasBudget(m.guildId)) return null;
   const before = await m.channel.messages.fetch({ before: m.id, limit: 8 }).catch(() => null);
   const input = inputOf(m);

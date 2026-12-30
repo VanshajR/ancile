@@ -10,6 +10,10 @@ export type Sensitivity = z.infer<typeof sensitivity>;
 export const aiMode = z.enum(["off", "suggest", "auto"]);
 export type AiMode = z.infer<typeof aiMode>;
 
+/** Checks that can be switched off in single channels. "automod" stands for all content checks, kept in automod.ignoreChannelIds. */
+export const CHECKS = ["flood", "slurs", "scams", "invites", "files", "nsfw", "links", "ai", "automod"] as const;
+export type Check = (typeof CHECKS)[number];
+
 /** One server's settings. Every field has a default, so rows saved by an older version still load. */
 export const settingsSchema = z.object({
   logChannelId: channelId.default(null),
@@ -24,8 +28,14 @@ export const settingsSchema = z.object({
   /** 0 = no minimum. */
   gate: z.object({ minAgeHours: z.number().int().min(0).max(8760).default(0), needAvatar: z.boolean().default(false) }).prefault({}),
   heat: z.object({ enabled: z.boolean().default(true), sensitivity: sensitivity.default("normal") }).prefault({}),
+  /** Channels where a single check is off. Threads follow their channel. */
+  exceptions: z.partialRecord(z.enum(CHECKS), z.array(snowflake).max(200)).default({}),
   backups: z.object({ enabled: z.boolean().default(true) }).prefault({}),
   verifyRoleId: channelId.default(null),
+  /** Worn in quarantine; every channel is hidden from it. */
+  quarantineRoleId: channelId.default(null),
+  /** The setup card was posted. */
+  setupAsked: z.boolean().default(false),
   automod: z
     .object({
       slurs: z.boolean().default(true),
@@ -58,4 +68,15 @@ export const settingsSchema = z.object({
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
+
+/** The settings as they apply in one channel. */
+export function settingsIn(s: Settings, channelIds: readonly (string | null)[]): Settings {
+  const off = (c: Check) => (s.exceptions[c] ?? []).some((x) => channelIds.includes(x));
+  const a = s.automod;
+  return {
+    ...s,
+    automod: { ...a, slurs: a.slurs && !off("slurs"), scams: a.scams && !off("scams"), invites: a.invites && !off("invites"), files: a.files && !off("files"), nsfw: a.nsfw && !off("nsfw"), followLinks: a.followLinks && !off("links") },
+    ai: off("ai") ? { ...s.ai, mode: "off" } : s.ai,
+  };
+}
 export const defaultSettings = (): Settings => settingsSchema.parse({});

@@ -3,7 +3,7 @@ import { check } from "./access.ts";
 import type { Capability } from "@ancile/core";
 import { checkChannelAction, DANGEROUS_BITS, diffSnapshots, gainsDanger, has, MAX_TIMEOUT_MS, parseDuration, permissionLabel, type MemberAction, type PermissionName } from "@ancile/core";
 import {
-  ActionRowBuilder, AuditLogEvent, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, escapeMarkdown, PermissionFlagsBits,
+  ActionRowBuilder, AuditLogEvent, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, escapeMarkdown, PermissionFlagsBits, OverwriteType,
   type Guild, type GuildBasedChannel, type GuildMember, type GuildTextBasedChannel, type Message, type OverwriteData, type Role,
 } from "discord.js";
 import { z } from "zod";
@@ -16,70 +16,25 @@ import { caseTitle, factsOf, findMember } from "./discord.ts";
 import { canLock, lockChannel, unlockChannel } from "./locks.ts";
 import { menuSchema, postMenu } from "./menus.ts";
 import { moderate } from "./moderate.ts";
+import { EVERYDAY, inVoiceNow } from "./everyday.ts";
+import { emojiIn, lootOf, STEAL, stealSteps, wantsSteal } from "./steal.ts";
 import { deleteMessages, noteAct } from "./security.ts";
+import { capOfTuning, settingsView, TUNING } from "./tuning.ts";
+import { action, audit, channelOf, id, inChannel, lacks, name, people, permission, reads, reason, roleTrouble, sees, users, type Action, type Run } from "./steps.ts";
 
-const id = z.string().regex(/^\d{5,20}$/);
-const users = z.array(id).min(1).max(50);
-const reason = z.string().max(300).default("");
-const permission = z.enum(Object.keys(PermissionFlagsBits).filter((p) => p !== "Administrator") as [PermissionName, ...PermissionName[]]);
-
-export interface Run {
-  bot: Bot;
-  guild: Guild;
-  staff: GuildMember;
-  /** The original sentence, for the audit log. */
-  request: string;
-  /** Pressing Undo: roles the request took may be given back, listed or not. */
-  undo?: boolean;
-}
-
-interface Action<A extends z.ZodType = z.ZodType> {
-  about: string;
-  args: A;
-  /** How many people or messages it touches. */
-  size?(a: z.output<A>): number;
-  /** Needs a yes, however small. */
-  grave: boolean | ((a: z.output<A>, g: Guild) => boolean);
-  /** Why this staff member can't do it, or null. Must not depend on what the model said about rights. */
-  refuse(r: Run, a: z.output<A>): Promise<string | null> | string | null;
-  /** Written by code, so the preview shows what will really happen and not what the model claims. */
-  describe(a: z.output<A>, g: Guild): string;
-  run(r: Run, a: z.output<A>): Promise<{ done: string; undo?: Step[] }>;
-}
-const action = <A extends z.ZodType>(a: Action<A>): Action => a as unknown as Action;
-
-const lacks = (r: Run, p: PermissionName) => (has(factsOf(r.staff), p) ? null : `You need the ${permissionLabel(p)} permission for that.`);
-const channelOf = (g: Guild, x: string): GuildBasedChannel | undefined => g.channels.cache.get(x);
-const name = (g: Guild, x: string) => (g.channels.cache.has(x) ? `<#${x}>` : `\`${x}\``);
-const people = (list: string[]) => `${list.slice(0, 20).map((u) => `<@${u}>`).join(" ")}${list.length > 20 ? ` and ${list.length - 20} more` : ""}`;
-
-function roleTrouble(r: Run, roleId: string): string | null {
-  const role = r.guild.roles.cache.get(roleId);
-  if (!role || role.id === r.guild.id) return "I can't find that role.";
-  if (role.managed) return `${role.name} belongs to a bot or to Discord.`;
-  if (r.guild.ownerId !== r.staff.id && role.position >= r.staff.roles.highest.position) return `${role.name} is level with or above your highest role.`;
-  if (role.position >= r.guild.members.me!.roles.highest.position) return `${role.name} is level with or above my role.`;
-  return null;
-}
-const inChannel = (r: Run, channelId: string, p: PermissionName): string | null => {
-  const c = channelOf(r.guild, channelId);
-  // A channel they can't see is treated like one that doesn't exist.
-  if (!c || !c.permissionsFor(r.staff).has("ViewChannel")) return "I can't find that channel.";
-  return has(factsOf(r.staff, c.permissionsFor(r.staff)), p) ? null : `You need the ${permissionLabel(p)} permission in <#${c.id}>.`;
-};
-
-function onPeople<K extends MemberAction["kind"]>(kind: K, about: string, grave: boolean, make: (length: string | undefined) => MemberAction | string, undo?: "untimeout" | "unban" | "release") {
-  const args = z.object({ users, reason, length: z.string().max(30).optional() });
+function onPeople<K extends MemberAction["kind"]>(kind: K, about: string, grave: boolean, make: (length: string | undefined, deleteHours: number) => MemberAction | string, undo?: "untimeout" | "unban" | "release") {
+  const timed = kind === "timeout" || kind === "ban";
+  const args = z.object({ users, reason, ...(timed && { length: z.string().max(30).optional() }), ...(kind === "ban" && { delete_hours: z.number().int().min(0).max(168).optional() }) }) as unknown as z.ZodType<{ users: string[]; reason: string; length?: string; delete_hours?: number }>;
   return action({
     about, args, grave,
     size: (a) => a.users.length,
     refuse: (_r, a) => {
-      const m = make(a.length);
+      const m = make(a.length, a.delete_hours ?? 0);
       return typeof m === "string" ? m : null;
     },
-    describe: (a) => `**${kind[0]!.toUpperCase()}${kind.slice(1)}**${a.length ? ` for ${a.length}` : ""}: ${people(a.users)}${a.reason ? `\nReason: ${escapeMarkdown(a.reason)}` : ""}`,
+    describe: (a) => `**${kind[0]!.toUpperCase()}${kind.slice(1)}**${kind === "kick" ? " from the server" : ""}${a.length ? ` for ${a.length}` : ""}${a.delete_hours ? `, and delete their messages of the last ${a.delete_hours} hours` : ""}: ${people(a.users)}${a.reason ? `\nReason: ${escapeMarkdown(a.reason)}` : ""}`,
     async run(r, a) {
-      const act = make(a.length) as MemberAction;
+      const act = make(a.length, a.delete_hours ?? 0) as MemberAction;
       const ok: string[] = [];
       const no: string[] = [];
       for (const u of a.users) {
@@ -104,6 +59,11 @@ const timeLength = (max: number | null) => (length: string | undefined): number 
 
 const access = z.enum(["allow", "deny", "reset"]);
 const SWITCH = { allow: true, deny: false, reset: null } as const;
+type AccessArgs = { view?: keyof typeof SWITCH | undefined; send?: keyof typeof SWITCH | undefined; allow: PermissionName[]; deny: PermissionName[]; reset: PermissionName[] };
+const accessOf = (a: AccessArgs) => new Map<PermissionName, keyof typeof SWITCH>([
+  ...(a.view ? [["ViewChannel", a.view] as const] : []), ...(a.send ? [["SendMessages", a.send] as const] : []),
+  ...(["allow", "deny", "reset"] as const).flatMap((v) => a[v].map((p) => [p, v] as const)),
+]);
 
 export const ACTIONS: Record<string, Action> = {
   warn: onPeople("warn", "Warn people. They get a DM.", false, () => ({ kind: "warn" })),
@@ -112,15 +72,19 @@ export const ACTIONS: Record<string, Action> = {
     return typeof ms === "string" ? ms : { kind: "timeout", ms };
   }, "untimeout"),
   untimeout: onPeople("untimeout", "End timeouts.", false, () => ({ kind: "untimeout" })),
-  kick: onPeople("kick", "Remove people; they can join again.", true, () => ({ kind: "kick" })),
-  ban: onPeople("ban", 'Ban people. With "length" it ends by itself.', true, (l) => {
-    if (!l) return { kind: "ban", ms: null, deleteSeconds: 0 };
+  kick: onPeople("kick", "Remove people from the server; they can join again. For voice channels use voice_disconnect.", true, () => ({ kind: "kick" })),
+  ban: onPeople("ban", 'Ban people. With "length" it ends by itself. delete_hours also deletes their messages of that time.', true, (l, hours) => {
+    if (!l) return { kind: "ban", ms: null, deleteSeconds: hours * 3600 };
     const ms = timeLength(null)(l);
-    return typeof ms === "string" ? ms : { kind: "ban", ms, deleteSeconds: 0 };
+    return typeof ms === "string" ? ms : { kind: "ban", ms, deleteSeconds: hours * 3600 };
   }, "unban"),
   unban: onPeople("unban", "Lift bans.", true, () => ({ kind: "unban" })),
   quarantine: onPeople("quarantine", "Take all roles and time out, reversible.", true, () => ({ kind: "quarantine" }), "release"),
   release: onPeople("release", "End quarantines and give roles back.", true, () => ({ kind: "release" })),
+
+  ...EVERYDAY,
+  ...STEAL,
+  ...TUNING,
 
   delete_messages: action({
     about: "Delete messages found with find_messages.",
@@ -187,16 +151,16 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   edit_channel: action({
-    about: "Change a channel's name, topic, adult mark or category.",
-    args: z.object({ channel: id, name: z.string().min(1).max(100).optional(), topic: z.string().max(1024).optional(), adult: z.boolean().optional(), parent: id.nullable().optional() }),
+    about: "Change a channel's name, topic, adult mark, category, place (position, 0 = first) or how many fit in a voice channel (user_limit, 0 = any).",
+    args: z.object({ channel: id, name: z.string().min(1).max(100).optional(), topic: z.string().max(1024).optional(), adult: z.boolean().optional(), parent: id.nullable().optional(), position: z.number().int().min(0).max(500).optional(), user_limit: z.number().int().min(0).max(99).optional() }),
     grave: false,
     refuse: (r, a) => inChannel(r, a.channel, "ManageChannels") ?? (a.parent ? inChannel(r, a.parent, "ManageChannels") : null),
-    describe: (a, g) => `**Change** ${name(g, a.channel)}: ${[a.name && `name "${escapeMarkdown(a.name)}"`, a.topic !== undefined && `topic "${escapeMarkdown(a.topic)}"`, a.adult !== undefined && `adult: ${a.adult ? "yes" : "no"}`, a.parent !== undefined && `category ${a.parent ? name(g, a.parent) : "none"}`].filter(Boolean).join(", ")}`,
+    describe: (a, g) => `**Change** ${name(g, a.channel)}: ${[a.name && `name "${escapeMarkdown(a.name)}"`, a.topic !== undefined && `topic "${escapeMarkdown(a.topic)}"`, a.adult !== undefined && `adult: ${a.adult ? "yes" : "no"}`, a.parent !== undefined && `category ${a.parent ? name(g, a.parent) : "none"}`, a.position !== undefined && `place ${a.position}`, a.user_limit !== undefined && `room for ${a.user_limit || "any number"}`].filter(Boolean).join(", ")}`,
     async run(r, a) {
       const c = channelOf(r.guild, a.channel)!;
       if (c.isThread()) throw new UserError("Threads can't be changed with this.");
-      const old = { channel: c.id, ...(a.name && { name: c.name }), ...(a.topic !== undefined && "topic" in c && { topic: c.topic ?? "" }), ...(a.adult !== undefined && "nsfw" in c && { adult: c.nsfw }), ...(a.parent !== undefined && { parent: c.parentId }) };
-      await (c as { edit(o: object): Promise<unknown> }).edit({ ...(a.name && { name: a.name }), ...(a.topic !== undefined && { topic: a.topic }), ...(a.adult !== undefined && { nsfw: a.adult }), ...(a.parent !== undefined && { parent: a.parent, lockPermissions: false }), reason: audit(r) });
+      const old = { channel: c.id, ...(a.name && { name: c.name }), ...(a.topic !== undefined && "topic" in c && { topic: c.topic ?? "" }), ...(a.adult !== undefined && "nsfw" in c && { adult: c.nsfw }), ...(a.parent !== undefined && { parent: c.parentId }), ...(a.position !== undefined && "position" in c && { position: c.position }), ...(a.user_limit !== undefined && c.isVoiceBased() && { user_limit: c.userLimit }) };
+      await (c as { edit(o: object): Promise<unknown> }).edit({ ...(a.name && { name: a.name }), ...(a.topic !== undefined && { topic: a.topic }), ...(a.adult !== undefined && { nsfw: a.adult }), ...(a.parent !== undefined && { parent: a.parent, lockPermissions: false }), ...(a.position !== undefined && { position: a.position }), ...(a.user_limit !== undefined && { userLimit: a.user_limit }), reason: audit(r) });
       return { done: `Changed <#${c.id}>.`, undo: [{ name: "edit_channel", args: old }] };
     },
   }),
@@ -215,18 +179,35 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   channel_access: action({
-    about: 'Set whether a role can see or post in a channel. Use the server id as role for everyone. "reset" = no rule here.',
-    args: z.object({ channel: id, role: id, view: access.optional(), send: access.optional() }),
+    about: 'Set what a role or one person may do in a channel. Use the server id as role for everyone. "view" and "send" are short for the two usual ones; other permissions go in allow, deny or reset (= no rule here).',
+    args: z.object({ channel: id, role: id.optional(), user: id.optional(), view: access.optional(), send: access.optional(), allow: z.array(permission).max(30).default([]), deny: z.array(permission).max(30).default([]), reset: z.array(permission).max(30).default([]) }),
     grave: true,
-    refuse: (r, a) => inChannel(r, a.channel, "ManageRoles") ?? (channelOf(r.guild, a.channel)?.isThread() ? "Threads have no rights of their own." : a.role === r.guild.id ? null : r.guild.roles.cache.has(a.role) ? null : "I can't find that role."),
-    describe: (a, g) => `**Access** to ${name(g, a.channel)} for ${a.role === g.id ? "@everyone" : `<@&${a.role}>`}: ${[a.view && `see: ${a.view}`, a.send && `post: ${a.send}`].filter(Boolean).join(", ")}`,
+    async refuse(r, a) {
+      const no = inChannel(r, a.channel, "ManageRoles");
+      if (no) return no;
+      const c = channelOf(r.guild, a.channel)!;
+      if (c.isThread()) return "Threads have no rights of their own.";
+      if (!a.role === !a.user) return "Say one role or one person.";
+      if (a.role && !r.guild.roles.cache.has(a.role)) return "I can't find that role.";
+      if (a.user && !(await findMember(r.guild, a.user))) return "That person isn't in this server.";
+      const touched = [...accessOf(a).keys()];
+      if (!touched.length) return "Say which permission to change.";
+      // Discord's own rule: nobody hands out, or takes away, what they don't have there themselves.
+      const lacking = (m: GuildMember) => touched.filter((p) => !has(factsOf(m, c.permissionsFor(m)), p)).map(permissionLabel).join(", ");
+      if (lacking(r.staff)) return `You can't change permissions you don't have in that channel: ${lacking(r.staff)}.`;
+      if (touched.includes("ManageRoles") && !has(factsOf(r.staff), "Administrator")) return "Only administrators can change who manages a channel's permissions.";
+      return lacking(r.guild.members.me!) ? `I can't change permissions I don't have in that channel: ${lacking(r.guild.members.me!)}.` : null;
+    },
+    describe: (a, g) => `**Access** to ${name(g, a.channel)} for ${a.user ? `<@${a.user}>` : a.role === g.id ? "@everyone" : `<@&${a.role}>`}: ${[...accessOf(a)].map(([p, v]) => `${permissionLabel(p)}: ${v}`).join(", ")}`,
     async run(r, a) {
       const c = channelOf(r.guild, a.channel)!;
       if (c.isThread()) throw new UserError("Threads have no rights of their own.");
-      const o = c.permissionOverwrites.cache.get(a.role);
-      const was = (p: PermissionName) => (o?.allow.has(p) ? "allow" : o?.deny.has(p) ? "deny" : "reset");
-      const undo = { channel: c.id, role: a.role, ...(a.view && { view: was("ViewChannel") }), ...(a.send && { send: was("SendMessages") }) };
-      await c.permissionOverwrites.edit(a.role, { ...(a.view && { ViewChannel: SWITCH[a.view] }), ...(a.send && { SendMessages: SWITCH[a.send] }) }, { reason: audit(r) });
+      const who = (a.user ?? a.role)!;
+      const o = c.permissionOverwrites.cache.get(who);
+      const change = accessOf(a);
+      const undo = { channel: c.id, ...(a.user ? { user: a.user } : { role: a.role }), allow: [] as string[], deny: [] as string[], reset: [] as string[] };
+      for (const p of change.keys()) undo[o?.allow.has(p) ? "allow" : o?.deny.has(p) ? "deny" : "reset"].push(p);
+      await c.permissionOverwrites.edit(who, Object.fromEntries([...change].map(([p, v]) => [p, SWITCH[v]])), { reason: audit(r), type: a.user ? OverwriteType.Member : OverwriteType.Role });
       return { done: `Access to <#${c.id}> changed.`, undo: [{ name: "channel_access", args: undo }] };
     },
   }),
@@ -258,7 +239,7 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   role_permissions: action({
-    about: "Give permissions to a role or take them away, server-wide. Administrator is not possible.",
+    about: `Give permissions to a role or take them away, server-wide. Administrator is not possible. The permissions: ${permission.options.join(" ")}.`,
     args: z.object({ role: id, add: z.array(permission).max(30).default([]), remove: z.array(permission).max(30).default([]) }),
     grave: true,
     refuse: (r, a) => {
@@ -341,7 +322,7 @@ function lockAction(on: boolean) {
     grave: false,
     refuse: (r, a) => {
       const c = channelOf(r.guild, a.channel);
-      if (!canLock(c) || !c.permissionsFor(r.staff).has("ViewChannel")) return "I can't find that channel.";
+      if (!canLock(c) || !sees(c, r.staff)) return "I can't find that channel.";
       const me = r.guild.members.me!;
       const v = checkChannelAction(on ? "lock" : "unlock", factsOf(r.staff, c.permissionsFor(r.staff)), factsOf(me, c.permissionsFor(me)));
       return v.ok ? null : v.why;
@@ -392,7 +373,9 @@ function roleAction(give: boolean) {
     args: z.object({ role: id, users }),
     grave: (a, g) => strong(g, a.role),
     size: (a) => a.users.length,
-    refuse: (r, a) => lacks(r, "ManageRoles") ?? roleTrouble(r, a.role) ?? (give ? giveTrouble(r, a.role) : null),
+    refuse: (r, a) => lacks(r, "ManageRoles") ?? roleTrouble(r, a.role)
+      // Its own ability decides who may end a quarantine, so the role can't be taken off on the side.
+      ?? (a.role === r.bot.store.settings(r.guild.id).quarantineRoleId ? "That role belongs to quarantine. Ask me to quarantine or release them instead." : null) ?? (give ? giveTrouble(r, a.role) : null),
     describe: (a) => `**${give ? "Give" : "Take"}** <@&${a.role}> ${give ? "to" : "from"} ${people(a.users)}`,
     async run(r, a) {
       const ok: string[] = [];
@@ -409,8 +392,6 @@ function roleAction(give: boolean) {
   });
 }
 
-const audit = (r: Run) => `Ancile, asked by ${r.staff.user.username}: ${r.request}`.replace(/\s+/g, " ").slice(0, 512);
-
 // --- Looking things up ---
 
 const MAX_SCAN = 3000;
@@ -419,7 +400,8 @@ function lookups(r: Run, seen: { messages: boolean }): Lookup[] {
   const { guild, staff, bot } = r;
   const make = <A extends z.ZodType>(name: string, about: string, args: A, run: (a: z.output<A>) => Promise<unknown>): Lookup => ({ name, about, args, run: (a) => run(a as z.output<A>) });
   // Only what the asker can see themselves: the bot must not become a way to read private channels.
-  const visible = (c: GuildBasedChannel | undefined): c is GuildBasedChannel => Boolean(c?.permissionsFor(staff)?.has(["ViewChannel", "ReadMessageHistory"]) && c.permissionsFor(guild.members.me!)?.has(["ViewChannel", "ReadMessageHistory"]));
+  const visible = (c: GuildBasedChannel | undefined): c is GuildBasedChannel => reads(c, staff) && Boolean(c.permissionsFor(guild.members.me!)?.has(["ViewChannel", "ReadMessageHistory"]));
+  const noRight = (p: PermissionName) => `The person asking lacks the ${permissionLabel(p)} permission, so they may not see this.`;
   return [
     make("find_messages", "Recent messages, newest first. Leave out what you don't need. Without a channel, all channels are searched.",
       z.object({ channel: id.optional(), author: id.optional(), contains: z.string().max(200).optional(), within_minutes: z.number().int().min(1).max(20_160).default(60), limit: z.number().int().min(1).max(200).default(50) }),
@@ -458,14 +440,53 @@ function lookups(r: Run, seen: { messages: boolean }): Lookup[] {
       // Case reasons can quote members.
       seen.messages = true;
       const m = await findMember(guild, a.user);
-      // Earlier cases only for someone whose level may read records.
-      const { total, cases } = check(bot, staff, "records.read").ok ? bot.store.casesFor(guild.id, a.user, 8) : { total: 0, cases: [] };
+      // Earlier cases only for someone who could open them with /case.
+      const { total, cases } = has(factsOf(staff), "ModerateMembers") && check(bot, staff, "records.read").ok ? bot.store.casesFor(guild.id, a.user, 8) : { total: 0, cases: [] };
       return {
         in_server: Boolean(m), username: m?.user.username, joined: m?.joinedAt?.toISOString(), account_made: m?.user.createdAt.toISOString(), roles: m?.roles.cache.filter((x) => x.id !== guild.id).map((x) => ({ id: x.id, name: x.name })),
         timed_out_until: m?.communicationDisabledUntil?.toISOString(), cases_total: total, cases: cases.map((c) => ({ number: c.number, what: caseTitle(c), reason: c.reason, detail: c.detail, when: new Date(c.createdAt).toISOString() })),
       };
     }),
-    make("channels", "All channels and categories you may use.", z.object({}), async () => guild.channels.cache.filter((c) => !c.isThread() && c.permissionsFor(staff)?.has("ViewChannel")).map((c) => ({ id: c.id, name: c.name, type: ChannelType[c.type], parent: c.parentId ?? undefined }))),
+    make("voice", "Who is in which voice channel right now. Empty = nobody is in voice.", z.object({}), async () => inVoiceNow(guild, staff)),
+    make("members", 'Members that fit all of what you give. Use it for "everyone who ...".',
+      z.object({ role: id.optional(), without_role: id.optional(), no_roles: z.boolean().optional(), bots: z.boolean().optional(), timed_out: z.boolean().optional(), joined_within_hours: z.number().min(1).max(87_600).optional(), account_younger_than_hours: z.number().min(1).max(87_600).optional() }),
+      async (a) => {
+        if (guild.members.cache.size < guild.memberCount) await guild.members.fetch();
+        const now = Date.now();
+        const fits = guild.members.cache.filter((m) => (!a.role || m.roles.cache.has(a.role)) && (!a.without_role || !m.roles.cache.has(a.without_role)) && (!a.no_roles || m.roles.cache.size <= 1)
+          && (a.bots === undefined || m.user.bot === a.bots) && (a.timed_out === undefined || (m.communicationDisabledUntilTimestamp ?? 0) > now === a.timed_out)
+          && (!a.joined_within_hours || now - (m.joinedTimestamp ?? 0) < a.joined_within_hours * 3_600_000) && (!a.account_younger_than_hours || now - m.user.createdTimestamp < a.account_younger_than_hours * 3_600_000));
+        // Usernames only: a shown name can hold any sentence its owner likes.
+        return { total: fits.size, shown: Math.min(fits.size, 200), members: fits.first(200).map((m) => [m.id, m.user.username]) };
+      }),
+    make("threads", "Open threads you may use.", z.object({}), async () => {
+      // Members name threads.
+      seen.messages = true;
+      return guild.channels.cache.filter((c) => c.isThread() && sees(c, staff)).first(100).map((c) => ({ id: c.id, name: c.name, in: c.parentId }));
+    }),
+    make("pins", "Pinned messages of a channel.", z.object({ channel: id }), async (a) => {
+      const c = guild.channels.cache.get(a.channel);
+      if (!visible(c) || !c.isTextBased()) return "There is no such channel.";
+      seen.messages = true;
+      const { items } = await c.messages.fetchPins();
+      return items.map(({ message: m }) => ({ id: m.id, author: m.author.id, text: m.content.slice(0, 150) }));
+    }),
+    make("bans", "Who is banned, and why.", z.object({ name: z.string().max(50).optional() }), async (a) => {
+      if (!has(factsOf(staff), "BanMembers")) return noRight("BanMembers");
+      seen.messages = true;
+      const q = a.name?.toLowerCase();
+      return (await guild.bans.fetch({ limit: 1000 })).filter((b) => !q || b.user.username.toLowerCase().includes(q)).first(100).map((b) => ({ id: b.user.id, username: b.user.username, reason: b.reason?.slice(0, 100) }));
+    }),
+    make("invites", "Invite links that work now.", z.object({}), async () => {
+      if (!has(factsOf(staff), "ManageGuild")) return noRight("ManageGuild");
+      return (await guild.invites.fetch()).filter((i) => !i.channelId || sees(guild.channels.cache.get(i.channelId), staff)).first(100).map((i) => ({ code: i.code, by: i.inviterId, channel: i.channelId, uses: i.uses, max_uses: i.maxUses, ends: i.expiresAt?.toISOString() }));
+    }),
+    make("events", "Planned server events.", z.object({}), async () =>
+      guild.scheduledEvents.cache.filter((e) => !e.channelId || sees(guild.channels.cache.get(e.channelId), staff)).first(50).map((e) => ({ id: e.id, name: e.name, start: e.scheduledStartAt?.toISOString(), channel: e.channelId ?? undefined }))),
+    make("bot_settings", "My own settings: what is on, what is off, and where.", z.object({}), async () => settingsView(bot, guild, staff)),
+    make("stickers", "The server's own stickers.", z.object({}), async () => guild.stickers.cache.map((e) => ({ id: e.id, name: e.name }))),
+    make("emoji", "The server's own emoji.", z.object({}), async () => guild.emojis.cache.map((e) => ({ id: e.id, name: e.name }))),
+    make("channels", "All channels and categories you may use.", z.object({}), async () => guild.channels.cache.filter((c) => !c.isThread() && sees(c, staff)).map((c) => ({ id: c.id, name: c.name, type: ChannelType[c.type], parent: c.parentId ?? undefined }))),
     make("roles", "All roles, highest first. may_give = a role you may give people.", z.object({}), async () => {
       const mayGive = new Set(bot.store.settings(guild.id).ai.giveRoleIds);
       return [...guild.roles.cache.values()].sort((x, y) => y.position - x.position).map((x: Role) => ({ id: x.id, name: x.name, members: x.members.size, staff: x.permissions.any(["Administrator", "ManageGuild", "ManageRoles", "BanMembers", "KickMembers", "ModerateMembers", "ManageMessages"]) || undefined, managed: x.managed || undefined, may_give: (mayGive.has(x.id) && !staffRole(x)) || undefined }));
@@ -506,13 +527,19 @@ export const STEP_CAPABILITY: Record<string, Capability> = {
   slowmode: "channels", lock: "channels", unlock: "channels", create_channel: "channels", edit_channel: "channels", delete_channel: "channels", channel_access: "channels", send_message: "channels",
   create_role: "roles", delete_role: "roles", role_permissions: "roles", give_role: "roles", take_role: "roles", role_menu: "roles",
   restore: "backups",
+  voice_disconnect: "voice", voice_move: "voice", voice_mute: "voice", nickname: "nicknames", pin_message: "messages",
+  create_poll: "channels", create_thread: "channels", edit_thread: "channels", delete_thread: "channels", create_invite: "channels", create_event: "channels", delete_event: "channels",
+  edit_role: "roles", delete_invites: "server", emoji: "emoji", steal_emoji: "emoji", steal_sticker: "emoji", sticker: "emoji", edit_server: "server", lockdown: "security",
 };
+
+/** Settings belong to different abilities, so there it depends on which one. */
+export const capabilityOf = (s: Step): Capability | undefined => (Object.hasOwn(TUNING, s.name) ? capOfTuning(s.name, s.args) : STEP_CAPABILITY[s.name]);
 
 export async function refusals(r: Run, steps: Step[]): Promise<string[]> {
   const out: string[] = [];
   for (const s of steps) {
     // A step with no ability listed is refused: a new action must be placed before staff levels can allow it.
-    const cap = STEP_CAPABILITY[s.name];
+    const cap = capabilityOf(s);
     const level = cap ? check(r.bot, r.staff, cap) : { ok: false as const, why: `"${s.name}" has no staff level ability yet.` };
     if (!level.ok) {
       out.push(level.why);
@@ -530,12 +557,16 @@ export interface Report {
   failed: boolean;
 }
 
-export async function runSteps(r: Run, steps: Step[]): Promise<Report> {
+export async function runSteps(first: Run, steps: Step[]): Promise<Report> {
   const out: Report = { lines: [], undo: [], failed: false };
   for (const [n, s] of steps.entries()) {
     try {
-      // Asked again right before each step: rights can change while a preview waits, or through an earlier step.
-      const no = await ACTIONS[s.name]!.refuse(r, s.args);
+      // Asked again right before each step, from Discord and with staff levels: rights can change while a preview waits,
+      // or through an earlier step. Someone who has left keeps their old roles in memory, so they must be looked up.
+      const staff = await findMember(first.guild, first.staff.id);
+      if (!staff) throw new UserError("The person who asked isn't in this server any more.");
+      const r: Run = { ...first, staff };
+      const [no] = await refusals(r, [s]);
       if (no) throw new UserError(no);
       const d = await ACTIONS[s.name]!.run(r, s.args);
       out.lines.push(d.done);
@@ -548,6 +579,17 @@ export async function runSteps(r: Run, steps: Step[]): Promise<Report> {
   }
   return out;
 }
+
+/** What models overlook in the list of steps, said next to the request. */
+export const hint = (request: string): string => [voiceHint(request), placeHint(request)].filter(Boolean).join("\n");
+const placeHint = (request: string): string =>
+  /\b(?:here|(?:this|that) (?:channel|chat))\b|<#\d+>/i.test(request)
+    ? "Note from the bot: this is about one channel. If it is about my own checks or settings, use channel_check for that channel, never bot_setting, which changes the whole server."
+    : "";
+const voiceHint = (request: string): string =>
+  /\b(?:vcs?|voice|calls?)\b/i.test(request)
+    ? "Note from the bot: this is about voice. Kicking or removing people from a vc, voice or a call, or those who are in one, means voice_disconnect: they stay on the server. Use kick only if the request itself says from the server."
+    : "";
 
 const busy = new Set<string>();
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
@@ -570,12 +612,27 @@ export async function isTagged(bot: Bot, m: Message<true>): Promise<boolean> {
 /** A staff member tagged the bot. */
 export async function onRequest(bot: Bot, m: Message<true>): Promise<void> {
   const staff = m.member;
-  if (!staff || !staff.permissions.any(["ManageMessages", "ModerateMembers", "KickMembers", "BanMembers", "ManageChannels", "ManageRoles", "ManageGuild"])) return;
-  const s = bot.store.settings(m.guildId);
+  if (!staff) return;
   const request = m.content.replace(new RegExp(`<@!?${bot.client.user.id}>`, "g"), "").trim();
+  const steal = wantsSteal(request);
+  // Those who may add emoji by hand may ask for that one thing, without being staff otherwise.
+  if (!(steal && staff.permissions.has("CreateGuildExpressions")) && !staff.permissions.any(["ManageMessages", "ModerateMembers", "KickMembers", "BanMembers", "ManageChannels", "ManageRoles", "ManageGuild", "MoveMembers", "MuteMembers", "DeafenMembers", "ManageNicknames", "ManageThreads", "PinMessages", "ManageEvents", "ManageGuildExpressions"])) return;
+  const s = bot.store.settings(m.guildId);
   if (!s.ai.operator || !request) return;
   const level = check(bot, staff, "ai.ask");
   if (!level.ok) return void (await m.reply(level.why));
+  if (steal) {
+    // Clear enough without the AI: no waiting, no tokens, and nothing in the message can talk it into anything else.
+    const from = m.reference?.messageId ? await m.fetchReference().catch(() => null) : null;
+    const loot = emojiIn(request).length ? { emoji: emojiIn(request), stickers: [] } : from ? lootOf(from) : { emoji: [], stickers: [] };
+    const steps = stealSteps(loot, steal);
+    if (!steps.length) return void (await m.reply(from ? "I see no custom emoji or sticker in that message. The standard ones work everywhere already." : "Which one? Reply to a message that has the emoji or sticker, or put the emoji behind \"steal\"."));
+    const r: Run = { bot, guild: m.guild, staff, request };
+    const no = await refusals(r, steps);
+    if (no.length) return void (await m.reply(no.join(" ")));
+    const reply = await m.reply("Copying it.");
+    return finish(r, steps, (content, components = [], embeds = []) => reply.edit({ content, components, embeds }));
+  }
   if (level.aiPerDay && bot.store.asksToday(m.guildId, staff.id) >= level.aiPerDay) return void (await m.reply(`You've made your ${level.aiPerDay} requests for today. My normal commands still work.`));
   const p = bot.services.operator;
   if (!p) return void (await m.reply("Doing things on request needs an AI model, and none is set up. My normal commands work without one."));
@@ -596,6 +653,7 @@ export async function onRequest(bot: Bot, m: Message<true>): Promise<void> {
       `Server: ${m.guild.name} (id ${m.guildId}). Channel: #${m.channel.name} (id ${m.channelId}). Now: ${new Date().toISOString()}.`,
       `Asked by: ${staff.user.username} (id ${staff.id}).`,
       earlier ? `This is an answer to your question. Their first request: ${JSON.stringify(earlier.request.slice(0, 1000))}. Your question: ${JSON.stringify(earlier.question.slice(0, 1000))}` : "",
+      hint(request),
       answered ? `The request answers message ${answered.id} in this channel, written by ${answered.author.username} (id ${answered.author.id}). Its text, as JSON data: ${JSON.stringify(answered.content.slice(0, 500))}` : "",
     ].filter(Boolean).join("\n");
     const planned = await bot.services.ask(m.guildId, () => plan(p, { request, about, lookups: lookups(r, seen), actions: Object.entries(ACTIONS).map(([n, a]) => ({ name: n, about: a.about, args: a.args })) }));

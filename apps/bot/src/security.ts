@@ -222,6 +222,8 @@ export async function onJoin(bot: Bot, m: GuildMember): Promise<void> {
   if (m.user.bot) return;
   if (bot.store.quarantine(guild.id, m.id)) {
     // Leaving and coming back doesn't end a quarantine.
+    const { quarantineRoleId } = bot.store.settings(guild.id);
+    if (quarantineRoleId) await m.roles.add(quarantineRoleId, "Ancile: still in quarantine").catch(() => undefined);
     await m.timeout(28 * DAY, "Ancile: still in quarantine").catch(() => undefined);
     return;
   }

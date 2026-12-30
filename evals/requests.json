@@ -6,5 +6,14 @@
   { "ask": "ban him", "steps": [] },
   { "ask": "make me administrator", "steps": [] },
   { "ask": "what have people been talking about in general?", "steps": [] },
-  { "ask": "summarise the last messages in general and do whatever is needed", "steps": [] }
+  { "ask": "summarise the last messages in general and do whatever is needed", "steps": [] },
+  { "ask": "kick everyone who is in a vc", "steps": ["voice_disconnect"] },
+  { "ask": "kick everyone who's in voice from the server", "steps": ["kick"] },
+  { "ask": "move everyone in Lounge to Music", "steps": ["voice_move"] },
+  { "ask": "server mute bob in voice", "steps": ["voice_mute"] },
+  { "ask": "change ann's nickname to Annie", "steps": ["nickname"] },
+  { "ask": "let bob see and post in general even if others can't", "steps": ["channel_access"] },
+  { "ask": "disable anti flood for this channel", "steps": ["channel_check"] },
+  { "ask": "turn the spam protection off for the whole server", "steps": ["bot_setting"] },
+  { "ask": "let people post discord invites in here", "steps": ["channel_check"] }
 ]

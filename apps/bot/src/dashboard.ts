@@ -96,6 +96,10 @@ export function casesView(bot: Bot, g: Guild, before: number | null) {
   }));
 }
 
+/** Otherwise a hacked admin would simply switch the protection off first. For the dashboard and for requests. */
+export const ownerOnly = (m: GuildMember, now: Settings, next: Settings): string | null =>
+  now.antinuke.enabled && !next.antinuke.enabled && !isOwner(m) ? "Only the server owner can turn anti-nuke off." : null;
+
 /** Saves one part. Only the fields of that part are taken; the rest of the body is ignored. */
 export async function saveSection(bot: Bot, g: Guild, m: GuildMember, name: string, body: unknown): Promise<Settings> {
   const no = canEdit(bot, m, name);
@@ -108,6 +112,8 @@ export async function saveSection(bot: Bot, g: Guild, m: GuildMember, name: stri
   const check = settingsSchema.safeParse({ ...current, ...change });
   if (!check.success) throw new HttpError(400, `That isn't valid: ${check.error.issues.map((i) => i.path.join(".")).join(", ")}`);
   const next = check.data;
+  const owner = ownerOnly(m, current, next);
+  if (owner) throw new HttpError(403, owner);
   // The role is handed out by the bot, so it has to pass the checks of /verification post; here it can only be switched off.
   if (next.verifyRoleId !== current.verifyRoleId && next.verifyRoleId !== null) throw new HttpError(400, "Choose the verification role with /verification post in Discord. Here it can only be turned off.");
   if (name === "access" && next.access.enabled && !next.access.levels.some((l) => l.roleIds.length)) {

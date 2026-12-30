@@ -65,8 +65,11 @@ test("operator: a model that says it did something without steps is asked once m
   assert.deepEqual((await plan(stubborn, ask)).steps, []);
   assert.equal(stubborn.asked.length, 2);
   const question = fake('{"say":"Who do you mean?"}');
-  await plan(question, ask);
-  assert.equal(question.asked.length, 1);
+  // Asked once whether a look-up would answer it, then the question goes to the person.
+  assert.equal((await plan(question, ask)).say, "Who do you mean?");
+  assert.equal(question.asked.length, 2);
+  const lazy = fake('{"say":"I need the list of users."}', '{"look":{"name":"find","args":{"q":"a"}}}', '{"do":[{"name":"ban","args":{"user":"5"}}],"say":""}');
+  assert.equal((await plan(lazy, ask)).steps.length, 1);
 });
 
 test("operator: endless look-ups stop", async () => {

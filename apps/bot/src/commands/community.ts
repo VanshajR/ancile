@@ -5,6 +5,7 @@ import {
 import { caseTitle } from "../discord.ts";
 import { menuSchema, postMenu, readItems } from "../menus.ts";
 import { reportForm } from "../reports.ts";
+import { stealMenu } from "./steal.ts";
 import { UserError, type CommandDef, type MenuCommandDef } from "./types.ts";
 
 const server = (name: string, about: string) => new SlashCommandBuilder().setName(name).setDescription(about).setContexts(InteractionContextType.Guild);
@@ -100,4 +101,4 @@ const report: MenuCommandDef = {
   },
 };
 
-export const menuCommands = new Map([report].map((c) => [c.data.name, c]));
+export const menuCommands = new Map([report, stealMenu].map((c) => [c.data.name, c]));

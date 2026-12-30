@@ -1,6 +1,7 @@
 import { auditServer } from "@ancile/core";
 import { ChannelType, EmbedBuilder, GuildMFALevel, InteractionContextType, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { factsOf, roleFacts } from "../discord.ts";
+import { setupCard } from "../setup.ts";
 import { UserError, type CommandDef } from "./types.ts";
 
 export const serverCommands: CommandDef[] = [
@@ -13,7 +14,8 @@ export const serverCommands: CommandDef[] = [
       .addChannelOption((o) => o.setName("log_channel").setDescription("Where staff actions are posted. Pick a staff-only channel.").addChannelTypes(ChannelType.GuildText))
       .addChannelOption((o) => o.setName("alert_channel").setDescription("Where alerts, reports and appeals go. Empty = the log channel.").addChannelTypes(ChannelType.GuildText))
       .addBooleanOption((o) => o.setName("dm_members").setDescription("Tell members by DM when they are warned, timed out, kicked or banned")),
-    async run(i, { store, services }) {
+    async run(i, bot) {
+      const { store, services } = bot;
       // Server admins can open any command to any role, so this one checks for itself.
       if (!i.memberPermissions.has(PermissionFlagsBits.ManageGuild)) throw new UserError("You need the Manage Server permission for that.");
       const me = await i.guild.members.fetchMe({ force: true });
@@ -50,7 +52,9 @@ export const serverCommands: CommandDef[] = [
       if (list("problem")) e.addFields({ name: "Fix these", value: list("problem") });
       if (list("warning")) e.addFields({ name: "Worth a look", value: list("warning") });
       if (!findings.length) e.setDescription("No weak spots found in the things I check.");
-      await i.editReply({ embeds: [e] });
+      // Levels and the quarantine role are for the owner and administrators.
+      const card = i.guild.ownerId === i.user.id || i.memberPermissions.has(PermissionFlagsBits.Administrator) ? setupCard(bot, i.guild) : null;
+      await i.editReply({ embeds: [e, ...(card?.embeds ?? [])], components: card?.components ?? [] });
     },
   },
   {

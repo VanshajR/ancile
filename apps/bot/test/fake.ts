@@ -37,7 +37,9 @@ export function world(o: { answers?: unknown[] } = {}) {
   const guild: any = {
     id: "10000", name: "Test", ownerId: "20000", available: true, memberCount: 5, features: [], vanityURLCode: null,
     maximumBitrate: 96_000, verificationLevel: 1, explicitContentFilter: 0, defaultMessageNotifications: 0, systemChannelId: null, afkChannelId: null, afkTimeout: 300,
-    emojis: { cache: new Collection() },
+    emojis: { cache: new Collection(), create: async (o: any) => { did.push(`create emoji ${o.name} ${o.attachment}`); const e = { id: newId(), name: o.name, toString: () => `<:${o.name}:1>` }; guild.emojis.cache.set(e.id, e); return e; } }, stickers: { cache: new Collection(), create: async (o: any) => { did.push(`create sticker ${o.name} ${o.file.name} ${o.file.attachment}`); const e = { id: newId(), name: o.name }; guild.stickers.cache.set(e.id, e); return e; } }, voiceStates: { cache: new Collection() },
+    scheduledEvents: { cache: new Collection(), create: async (o: any) => (did.push(`create event ${o.name}`), { id: newId(), url: "https://discord.test/e" }), delete: async (id: string) => void did.push(`delete event ${id}`) },
+    edit: async (o: any) => void did.push(`edit server ${Object.keys(o).filter((k) => k !== "reason").join(",")}`),
     setIncidentActions: async (a: any) => void did.push(a.invitesDisabledUntil ? "invites paused" : "invites open"),
     roles: {
       cache: roles, get everyone() { return roles.get("10000"); }, fetch: async () => roles,
@@ -55,7 +57,7 @@ export function world(o: { answers?: unknown[] } = {}) {
         return c;
       },
     },
-    invites: { cache: new Collection() },
+    invites: { cache: new Collection(), fetch: async () => guild.invites.cache, delete: async (code: string) => void did.push(`delete invite ${code}`) },
     bans: { create: async (id: string) => did.push(`ban ${id}`), remove: async (id: string) => did.push(`unban ${id}`) },
     members: {
       cache: members,
@@ -83,6 +85,13 @@ export function world(o: { answers?: unknown[] } = {}) {
         set: async (r: any) => { did.push(`only ${[...r.keys()].join(",") || "nothing"} for ${id}`); for (const x of [...cache.keys()]) if (x !== "10000" && !r.has(x)) cache.delete(x); },
         remove: async (r: any) => { for (const x of [r].flat()) { did.push(`remove ${x} from ${id}`); cache.delete(x); } },
       },
+      nickname: null,
+      setNickname: async (n: string | null) => { did.push(`nickname ${id} ${n}`); m.nickname = n; },
+      edit: async (e: any) => { const v = guild.voiceStates.cache.get(id); if ("mute" in e) v.serverMute = e.mute; if ("deaf" in e) v.serverDeaf = e.deaf; did.push(`voice ${id} mute=${e.mute} deaf=${e.deaf}`); },
+      get voice() {
+        const v = guild.voiceStates.cache.get(id);
+        return { ...v, disconnect: async () => { did.push(`disconnect ${id}`); guild.voiceStates.cache.delete(id); }, setChannel: async (c: string) => { did.push(`move ${id} to ${c}`); v.channelId = c; } };
+      },
       timeout: async (ms: number | null) => did.push(`${ms ? "timeout" : "untimeout"} ${id}`),
       get permissions() {
         const p = new PermissionsBitField([...cache.values()].map((r) => r.permissions.bitfield));
@@ -97,7 +106,7 @@ export function world(o: { answers?: unknown[] } = {}) {
     const messages = new Collection<string, any>();
     const c: any = {
       id, name, guild, type: ChannelType.GuildText, nsfw: false, parentId: null, topic: null, rawPosition: 0, lastMessageId: null, rateLimitPerUser: 0,
-      isThread: () => false, isTextBased: () => true, permissionOverwrites: { cache: new Collection() },
+      isThread: () => false, isTextBased: () => true, isVoiceBased: () => false, permissionOverwrites: { cache: new Collection(), edit: async (who: string, o: any) => { did.push(`access ${id} ${who} ${JSON.stringify(o)}`); c.permissionOverwrites.cache.set(who, { id: who, allow: new PermissionsBitField(Object.keys(o).filter((k) => o[k] === true) as any), deny: new PermissionsBitField(Object.keys(o).filter((k) => o[k] === false) as any) }); } },
       permissionsFor: (who: any) => {
         const p = who.user ? who.permissions : who.permissions;
         return hiddenFrom.includes(who.id) ? new PermissionsBitField(p.bitfield & ~PermissionsBitField.Flags.ViewChannel) : p;
@@ -110,12 +119,26 @@ export function world(o: { answers?: unknown[] } = {}) {
           return messages.get(x);
         },
         delete: async (x: string) => (did.push(`delete message ${x}`), messages.delete(x)),
+        pin: async (x: string) => void did.push(`pin ${x}`), unpin: async (x: string) => void did.push(`unpin ${x}`),
       },
+      createInvite: async () => (did.push(`invite ${id}`), { code: "abc", url: "https://discord.gg/abc" }),
       bulkDelete: async (ids: string[]) => { for (const x of ids) { did.push(`delete message ${x}`); messages.delete(x); } return { size: ids.length }; },
       setRateLimitPerUser: async (n: number) => { did.push(`slowmode ${id} ${n}`); c.rateLimitPerUser = n; },
       send: async (body: any) => { posts.push({ to: id, body }); return { id: newId(), url: "https://discord.test/m", edit: async () => undefined }; },
     };
     guild.channels.cache.set(id, c);
+    return c;
+  };
+
+  const voice = (id: string, name: string, who: string[] = [], hiddenFrom: string[] = []) => {
+    const c = channel(id, name, hiddenFrom);
+    Object.assign(c, { type: ChannelType.GuildVoice, userLimit: 0, isVoiceBased: () => true });
+    for (const u of who) guild.voiceStates.cache.set(u, { id: u, channelId: id, serverMute: false, serverDeaf: false });
+    return c;
+  };
+  const thread = (id: string, name: string, isPrivate = false, who: string[] = []) => {
+    const c = channel(id, name);
+    Object.assign(c, { type: isPrivate ? ChannelType.PrivateThread : ChannelType.PublicThread, isThread: () => true, parentId: "50001", archived: false, locked: false, members: { cache: new Collection(who.map((u) => [u, {}])) }, delete: async () => void did.push(`delete thread ${id}`) });
     return c;
   };
 
@@ -160,5 +183,5 @@ export function world(o: { answers?: unknown[] } = {}) {
   const secret = channel("50003", "secret", ["20002"]);
   store.saveSettings(guild.id, { alertChannelId: alerts.id });
   const embeds = () => posts.flatMap((p) => (p.body.embeds ?? []).map((e: any) => ({ to: p.to, ...e.data })));
-  return { bot, store, guild: guild as Guild, did, posts, embeds, asked, answers, role, member, channel, message, general, alerts, secret, ...people };
+  return { bot, store, guild: guild as Guild, did, posts, embeds, asked, answers, role, member, channel, voice, thread, message, general, alerts, secret, ...people };
 }

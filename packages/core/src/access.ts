@@ -10,6 +10,9 @@ export const CAPABILITIES = {
   kick: "Kick",
   ban: "Ban and unban",
   quarantine: "Quarantine and release",
+  voice: "Move, disconnect, mute and deafen in voice",
+  nicknames: "Change nicknames",
+  emoji: "Add, rename and delete emoji",
   messages: "Delete messages, /purge",
   channels: "Lock, slow mode, change channels, post as the bot",
   roles: "Give and take roles, change roles, role menus",
@@ -29,7 +32,7 @@ export type Capability = keyof typeof CAPABILITIES;
 export const capabilityNames = Object.keys(CAPABILITIES) as Capability[];
 
 /** Without a choice, everyday moderation is open to every level and the rest only to the top one. */
-export const EVERY_LEVEL: ReadonlySet<Capability> = new Set<Capability>(["warn", "timeout", "messages", "review", "records.read", "records.write"]);
+export const EVERY_LEVEL: ReadonlySet<Capability> = new Set<Capability>(["warn", "timeout", "voice", "nicknames", "messages", "review", "records.read", "records.write"]);
 
 const snowflake = z.string().regex(/^\d{5,20}$/);
 const levelId = z.string().regex(/^[a-z0-9-]{1,24}$/);
@@ -111,6 +114,7 @@ export const COMMAND_CAPABILITY: Record<string, Capability> = {
   unban: "ban",
   quarantine: "quarantine",
   release: "quarantine",
+  steal: "emoji",
   purge: "messages",
   slowmode: "channels",
   lock: "channels",

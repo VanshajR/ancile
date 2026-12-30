@@ -10,6 +10,7 @@ import { describeRestore, restore, saveBackup, takeSnapshot } from "../backup.ts
 import { confirm } from "../confirm.ts";
 import type { Command } from "../discord.ts";
 import { endRaid } from "../security.ts";
+import { exceptionsText } from "../tuning.ts";
 import { UserError, type CommandDef, type Context } from "./types.ts";
 
 const LEVELS = [{ name: "Low", value: "low" }, { name: "Normal", value: "normal" }, { name: "High", value: "high" }] as const;
@@ -37,6 +38,7 @@ function overview(i: Command, bot: Context): EmbedBuilder {
     { name: "Spam", value: `${onOff(s.heat.enabled)}, sensitivity ${s.heat.sensitivity}` },
     { name: "Joining", value: `Minimum account age: ${s.gate.minAgeHours ? `${s.gate.minAgeHours} hours` : "none"}. Profile picture needed: ${s.gate.needAvatar ? "yes" : "no"}. Verification: ${s.verifyRoleId ? `<@&${s.verifyRoleId}>` : "off"}` },
     { name: "Backups", value: `${s.backups.enabled ? "Twice a day" : "Off"}. Latest: ${last ? time(Math.floor(last.createdAt / 1000), TimestampStyles.RelativeTime) : "none yet"}` },
+    { name: "Off in single channels", value: exceptionsText(s, ["flood"]) ?? "Nothing. Tag me and say for example: disable anti-flood in this channel" },
     { name: "Trusted by the owner", value: s.trustedIds.map((id) => `<@${id}>`).join(" ") || "Nobody" },
   );
 }

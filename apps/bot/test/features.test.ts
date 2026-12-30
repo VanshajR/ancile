@@ -9,6 +9,7 @@ import { settleReview } from "../src/cards.ts";
 import { commands } from "../src/commands/index.ts";
 import { describeRule, syncNative, tryRule } from "../src/commands/content.ts";
 import { openBackup, sealBackup } from "../src/commands/security.ts";
+import { EVERYDAY } from "../src/everyday.ts";
 import { digest } from "../src/jobs.ts";
 import { chooseRoles, menuSchema, postMenu, pressRole, reactRole, readItems } from "../src/menus.ts";
 import { onMessage } from "../src/messages.ts";
@@ -17,6 +18,8 @@ import { presses } from "../src/presses.ts";
 import { fileAppeal, fileReport, settleAppeal } from "../src/reports.ts";
 import { onAudit, onJoin, readAudit } from "../src/security.ts";
 import { Cache, ScamList } from "../src/services.ts";
+import { STEAL } from "../src/steal.ts";
+import { TUNING } from "../src/tuning.ts";
 import { checkCode, newCode } from "../src/verify.ts";
 import { world } from "./fake.ts";
 
@@ -364,8 +367,10 @@ test("tag: every action checks the asker's rights", async () => {
     role_permissions: { role: "40004", add: ["KickMembers"] }, give_role: { role: "40004", users: ["20005"] }, take_role: { role: "40004", users: ["20005"] }, send_message: { channel: "50001", text: "x" },
     role_menu: { channel: "50001", menu: menuOf() }, restore: { ids: ["50009"] },
   };
+  // The newer ones have their own, stricter test in rights.test.ts.
+  const elsewhere = [...Object.keys(EVERYDAY), ...Object.keys(STEAL), ...Object.keys(TUNING)];
   const onPeople = ["warn", "timeout", "untimeout", "kick", "ban", "unban", "quarantine", "release"];
-  assert.deepEqual(Object.keys(ACTIONS).sort(), [...Object.keys(args), ...onPeople].sort());
+  assert.deepEqual(Object.keys(ACTIONS).sort(), [...Object.keys(args), ...onPeople, ...elsewhere].sort());
   const as = (staff: any) => ({ bot: w.bot, guild: w.guild, staff, request: "x" });
   for (const [name, a] of Object.entries(args)) {
     const s = { name, args: ACTIONS[name]!.args.parse(a) };

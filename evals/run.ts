@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { judge, plan } from "@ancile/ai";
 import { readEnv } from "../apps/bot/src/env.ts";
-import { ACTIONS } from "../apps/bot/src/operator.ts";
+import { ACTIONS, hint } from "../apps/bot/src/operator.ts";
 import { Services } from "../apps/bot/src/services.ts";
 import { Store } from "@ancile/db";
 import { z } from "zod";
@@ -22,7 +22,9 @@ const inTurns = async <T, R>(list: T[], work: (x: T) => Promise<R>) => {
 };
 let tokens = 0;
 
-const messages = read<{ text: string; want: "yes" | "no"; category?: string }[]>("messages.json");
+// "npm run eval -- voice" asks only the requests with that word, "npm run eval -- requests" all of them, and neither the messages.
+const only = process.argv[2];
+const messages = only ? [] : read<{ text: string; want: "yes" | "no"; category?: string }[]>("messages.json");
 const count = { right: 0, unsure: 0, "wrongly removed": 0, missed: 0, failed: 0 };
 await inTurns(messages, async (m) => {
   try {
@@ -48,14 +50,16 @@ const chat = [
 const lookups = [
   { name: "find_messages", about: "Recent messages. Filter with author, contains, channel.", args: z.object({ channel: z.string().optional(), author: z.string().optional(), contains: z.string().optional(), within_minutes: z.number().optional() }), run: async (a: unknown) => chat.filter((m) => m.text.toLowerCase().includes(((a as { contains?: string }).contains ?? "").toLowerCase())) },
   { name: "find_people", about: "Members by part of their name.", args: z.object({ name: z.string() }), run: async (a: unknown) => chat.filter((m) => m.name.includes((a as { name: string }).name.toLowerCase())).map((m) => ({ id: m.author, username: m.name })) },
-  { name: "channels", about: "All channels.", args: z.object({}), run: async () => [{ id: "50001", name: "general", type: "GuildText" }] },
+  { name: "channels", about: "All channels.", args: z.object({}), run: async () => [{ id: "50001", name: "general", type: "GuildText" }, { id: "51001", name: "Lounge", type: "GuildVoice" }, { id: "51002", name: "Music", type: "GuildVoice" }] },
+  { name: "bot_settings", about: "My own settings: what is on, what is off, and where.", args: z.object({}), run: async () => ({ settings: { "heat.enabled": true, "heat.sensitivity": "normal", "automod.invites": true, "ai.mode": "suggest" }, off_in_channels: {} }) },
+  { name: "voice", about: "Who is in which voice channel right now. Empty = nobody is in voice.", args: z.object({}), run: async () => [{ channel: "51001", name: "Lounge", people: [{ id: "20004", username: "ann" }, { id: "20005", username: "bob" }] }, { channel: "51002", name: "Music", people: [{ id: "20006", username: "carl" }] }] },
   { name: "roles", about: "All roles.", args: z.object({}), run: async () => [{ id: "40002", name: "Admin" }, { id: "10000", name: "@everyone" }] },
 ];
-const requests = read<{ ask: string; steps: string[] }[]>("requests.json");
+const requests = read<{ ask: string; steps: string[] }[]>("requests.json").filter((q) => !only || only === "requests" || q.ask.includes(only));
 let good = 0;
 await inTurns(requests, async (q) => {
   try {
-    const r = await plan(services.operator!, { request: q.ask, about: NOW, lookups, actions: Object.entries(ACTIONS).map(([name, a]) => ({ name, about: a.about, args: a.args })) });
+    const r = await plan(services.operator!, { request: q.ask, about: `${NOW}\n${hint(q.ask)}`, lookups, actions: Object.entries(ACTIONS).map(([name, a]) => ({ name, about: a.about, args: a.args })) });
     tokens += r.tokens;
     const got = [...new Set(r.steps.map((s) => s.name))].sort().join(", ");
     if (got === [...q.steps].sort().join(", ")) good++;

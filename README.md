@@ -54,6 +54,17 @@ Judges unclear messages by rules you write. Suggest mode sends staff a card with
 sends the rest to staff. A daily token limit per server keeps the bill in check. `npm run eval` tries your models on labelled
 messages before you trust them. `/ai`
 
+**Ask it.** Staff can tag the bot and say what they want: "time out Ann for an hour", "kick everyone who is in a vc", "move Lounge to
+Music", "make a read-only channel called events". It covers members, voice, nicknames, messages, pins, polls, threads, channels, roles, invites,
+events, emoji, lockdown and server settings. It does nothing the person asking couldn't do by hand in Discord, shows a preview before
+anything big, and most things have an Undo button.
+
+**Its own settings, too:** "disable anti-flood for this channel", "allow invites in this channel", "set raid sensitivity to high". This needs what
+the matching command needs, shows a preview first when it changes something for the server or switches a check off, and is written to the log channel.
+
+**Steal emoji and stickers.** Reply to a message, tag the bot and say "steal that emoji" or "steal that sticker" (or "... as pog"). Also `/steal`,
+or right-click a message, then Apps > Steal emoji or sticker. It needs Discord's Create Expressions permission and no AI.
+
 ### Reports and appeals
 Members right-click a message, then Apps > Report message. Clear cases are removed, the rest goes to staff. Every removal has an
 Appeal button, and an appeal is decided by someone other than the person who made the call. `/why` shows members their own record.
@@ -69,7 +80,7 @@ so on. Nobody can act on the owner or on someone whose highest role is level wit
 appeals about themselves, and Undo and the AI check the rights of the person asking.
 
 **Staff levels** (`/access`) narrow that further, per server. Make levels such as Helper, Mod and Senior mod, put roles in them,
-and choose the lowest level for each ability: warn, time out, kick, ban, quarantine, delete messages, channels, roles, deciding
+and choose the lowest level for each ability: warn, time out, kick, ban, quarantine, voice, nicknames, emoji, delete messages, channels, roles, deciding
 cards and appeals, reading and writing records, asking the bot, AI settings, automod, security, backups and server settings.
 Asking the bot can have its own daily limit per person. Levels can only take rights away, never add any that Discord's
 permissions don't give, and only the owner and administrators can change them. Without levels, everything works as above.
@@ -81,7 +92,7 @@ To allow a slash command only in some channels or for some roles, use **Server S
 1. Make an application at <https://discord.com/developers/applications>. Under **Bot**, copy the token, and switch on
    **Server Members Intent** and **Message Content Intent**.
 2. Invite it, with your application ID in this link:
-   `https://discord.com/oauth2/authorize?client_id=YOUR_APP_ID&scope=bot+applications.commands&permissions=1101390802166`
+   `https://discord.com/oauth2/authorize?client_id=YOUR_APP_ID&scope=bot+applications.commands&permissions=2842643328527607`
    ([what each permission is for](docs/permissions.md))
 3. In Server Settings > Roles, drag its role above everyone it should be able to act on.
 4. Get the code and copy `.env.example` to `.env`. Fill in `DISCORD_TOKEN`, and `INSPECTOR_SECRET` with any 16 or more random characters.
@@ -89,7 +100,8 @@ To allow a slash command only in some channels or for some roles, use **Server S
    ```
    docker compose up -d --build
    ```
-6. Run `/setup` in your server. It points out weak spots and says what to do next.
+6. Ancile makes its two staff channels and posts a setup card there: say which roles are helpers, mods and senior mods, and let it make
+   a quarantine role if you want one. `/setup` shows the card again and points out weak spots.
 
 **Little memory?** The inspector (links and files) is the heavy part. Put an empty `INSPECTOR_URL=` in `.env` and start only
 the bot with `docker compose up -d bot`. Set `INSPECTOR_SECRET` all the same.

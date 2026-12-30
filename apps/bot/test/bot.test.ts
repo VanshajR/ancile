@@ -114,7 +114,7 @@ test("temporary bans: ours are lifted, others are left alone, failures are retri
 });
 
 test("commands are valid for Discord, server-only, and staff ones are hidden from members", () => {
-  assert.equal(commands.size, 28);
+  assert.equal(commands.size, 29);
   for (const c of commands.values()) {
     const j = c.data.toJSON() as { name: string; contexts?: number[]; default_member_permissions?: string | null };
     assert.deepEqual(j.contexts, [0], j.name);

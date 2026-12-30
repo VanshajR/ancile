@@ -11,8 +11,11 @@ Only the owner can switch anti-nuke off or raise someone's limit. The owner is n
 **Members trying to trick the AI.** Message text is passed to the model as marked data. That alone isn't a defence, so the code assumes it will sometimes fail:
 - The judge can only answer yes, no or unsure with a category. Code turns that into an action, and nothing there can kick or ban.
 - The operator only takes requests from staff, can only fill in a fixed list of actions, and each one is checked against that person's own rights and rank.
+- Those rights are asked from Discord again right before every step, with the staff level, so losing a role or leaving while a preview waits stops it.
+- It only shows, and acts in, channels and private threads the asker can see.
 - Once it has read messages, names in cases or the audit log, everything it wants to do needs a yes on a preview written by code.
-- It can never hand out Administrator or change the bot's own security settings.
+- It can never hand out Administrator, or change staff levels, trusted people or which roles it may give.
+- It can change the bot's other settings, with the rights the matching command needs. Only the owner can turn anti-nuke off, here and on the dashboard.
 
 **Members trying to misuse reports.** The number of reports proves nothing. Reports are limited per hour, and those of people who are usually wrong no longer trigger anything automatic.
 Reports about staff go to the owner only.
@@ -27,7 +30,7 @@ without the inspector's secret. What such a page says about itself can add a sus
 ## Not covered
 
 - Whoever runs the bot can read its database and do anything the bot can.
-- Voice channels.
+- What is said in voice channels.
 - Attacks finished before Discord tells bots about them.
 - While the bot is off, only Discord's own automod works (`/automod sync`).
 
