@@ -97,13 +97,19 @@ export class Services {
     this.#env = env;
     this.#store = store;
     this.inspects = Boolean(env.INSPECTOR_URL && env.INSPECTOR_SECRET);
-    const make = (model: string | undefined): Provider | null => {
-      if (!env.AI_PROVIDER || !model) return null;
-      const o = { model, apiKey: env.AI_API_KEY, vision: env.AI_VISION === "true", ...(env.AI_BASE_URL && { baseUrl: env.AI_BASE_URL }) };
-      return env.AI_PROVIDER === "anthropic" ? anthropic(o) : openAiCompatible(o);
+    const make = (model: string | undefined, kind = env.AI_PROVIDER, apiKey = env.AI_API_KEY, baseUrl = env.AI_BASE_URL): Provider | null => {
+      if (!kind || !model) return null;
+      const o = { model, apiKey, vision: env.AI_VISION === "true", ...(baseUrl && { baseUrl }) };
+      return kind === "anthropic" ? anthropic(o) : openAiCompatible(o);
     };
     this.judge = providers ? providers.judge : make(env.AI_MODEL);
-    this.operator = providers ? providers.operator : make(env.AI_OPERATOR_MODEL ?? env.AI_MODEL);
+    // A separate service for the operator only when one is named; its address and key then belong to it alone.
+    const own = Boolean(env.AI_OPERATOR_PROVIDER || env.AI_OPERATOR_BASE_URL);
+    this.operator = providers
+      ? providers.operator
+      : own
+        ? make(env.AI_OPERATOR_MODEL ?? env.AI_MODEL, env.AI_OPERATOR_PROVIDER ?? env.AI_PROVIDER, env.AI_OPERATOR_API_KEY ?? "", env.AI_OPERATOR_BASE_URL)
+        : make(env.AI_OPERATOR_MODEL ?? env.AI_MODEL);
   }
 
   async #inspect<T>(path: string, body: unknown): Promise<T> {

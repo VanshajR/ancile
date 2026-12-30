@@ -29,6 +29,8 @@ export interface Run {
   staff: GuildMember;
   /** The original sentence, for the audit log. */
   request: string;
+  /** Pressing Undo: roles the request took may be given back, listed or not. */
+  undo?: boolean;
 }
 
 interface Action<A extends z.ZodType = z.ZodType> {
@@ -298,7 +300,7 @@ export const ACTIONS: Record<string, Action> = {
     about: 'Post a menu where members pick their own roles. "max" 1 = only one at a time, 0 = any number. "style": buttons, menu or reactions (then every item needs an emoji).',
     args: z.object({ channel: id, menu: menuSchema }),
     grave: true,
-    refuse: (r, a) => inChannel(r, a.channel, "SendMessages") ?? lacks(r, "ManageRoles") ?? (channelOf(r.guild, a.channel)?.isTextBased() ? null : "That isn't a text channel."),
+    refuse: (r, a) => inChannel(r, a.channel, "SendMessages") ?? lacks(r, "ManageRoles") ?? (channelOf(r.guild, a.channel)?.isTextBased() ? null : "That isn't a text channel.") ?? menuTrouble(r, a.menu),
     describe: (a, g) => `**Role menu** in ${name(g, a.channel)}: "${escapeMarkdown(a.menu.title)}" with ${a.menu.items.map((x) => `<@&${x.roleId}>`).join(" ")}`,
     async run(r, a) {
       const m = await postMenu(r.bot, channelOf(r.guild, a.channel) as GuildTextBasedChannel, r.staff, a.menu);
@@ -356,14 +358,41 @@ function lockAction(on: boolean) {
 }
 
 const strong = (g: Guild, roleId: string) => ((g.roles.cache.get(roleId)?.permissions.bitfield ?? 0n) & DANGEROUS_BITS) !== 0n;
+const staffRole = (role: Role) => gainsDanger(0n, role.permissions.bitfield) || role.permissions.any(["ManageMessages", "ModerateMembers"]);
+
+/**
+ * A request can't make anyone more powerful: it gives only the roles the server listed for it (/ai roles), and never one with
+ * staff permissions, even if listed. Checked by code, so no message the model read can talk it round.
+ */
+function giveTrouble(r: Run, roleId: string): string | null {
+  const role = r.guild.roles.cache.get(roleId)!;
+  if (role.permissions.has("Administrator", false)) return "I don't hand out Administrator. Do that by hand.";
+  if (r.undo) return null;
+  if (staffRole(role)) return `${role.name} has staff permissions, so I won't give it. Do that by hand.`;
+  if (!r.bot.store.settings(r.guild.id).ai.giveRoleIds.includes(role.id)) return `I only give roles listed with /ai roles, and ${role.name} isn't one. Give it by hand, or add it there.`;
+  return null;
+}
+
+/** A role menu lets members give themselves roles, so it may only offer harmless ones, and never the verification role. */
+function menuTrouble(r: Run, menu: { items: { roleId: string }[] }): string | null {
+  const verify = r.bot.store.settings(r.guild.id).verifyRoleId;
+  for (const i of menu.items) {
+    const role = r.guild.roles.cache.get(i.roleId);
+    if (!role || role.id === r.guild.id) return "I can't find one of those roles.";
+    if (role.id === verify) return `${role.name} is the verification role, so it can't go in a role menu.`;
+    if (role.managed) return `${role.name} belongs to a bot or to Discord.`;
+    if (staffRole(role)) return `${role.name} has staff permissions, so it can't go in a role menu.`;
+  }
+  return null;
+}
 
 function roleAction(give: boolean) {
   return action({
-    about: give ? "Give a role to people." : "Take a role from people.",
+    about: give ? "Give a role to people. Only roles marked may_give in the roles look-up." : "Take a role from people.",
     args: z.object({ role: id, users }),
     grave: (a, g) => strong(g, a.role),
     size: (a) => a.users.length,
-    refuse: (r, a) => lacks(r, "ManageRoles") ?? roleTrouble(r, a.role) ?? (give && r.guild.roles.cache.get(a.role)!.permissions.has("Administrator", false) ? "I don't hand out Administrator. Do that by hand." : null),
+    refuse: (r, a) => lacks(r, "ManageRoles") ?? roleTrouble(r, a.role) ?? (give ? giveTrouble(r, a.role) : null),
     describe: (a) => `**${give ? "Give" : "Take"}** <@&${a.role}> ${give ? "to" : "from"} ${people(a.users)}`,
     async run(r, a) {
       const ok: string[] = [];
@@ -437,7 +466,10 @@ function lookups(r: Run, seen: { messages: boolean }): Lookup[] {
       };
     }),
     make("channels", "All channels and categories you may use.", z.object({}), async () => guild.channels.cache.filter((c) => !c.isThread() && c.permissionsFor(staff)?.has("ViewChannel")).map((c) => ({ id: c.id, name: c.name, type: ChannelType[c.type], parent: c.parentId ?? undefined }))),
-    make("roles", "All roles, highest first.", z.object({}), async () => [...guild.roles.cache.values()].sort((x, y) => y.position - x.position).map((x: Role) => ({ id: x.id, name: x.name, members: x.members.size, staff: x.permissions.any(["Administrator", "ManageGuild", "ManageRoles", "BanMembers", "KickMembers", "ModerateMembers", "ManageMessages"]) || undefined, managed: x.managed || undefined }))),
+    make("roles", "All roles, highest first. may_give = a role you may give people.", z.object({}), async () => {
+      const mayGive = new Set(bot.store.settings(guild.id).ai.giveRoleIds);
+      return [...guild.roles.cache.values()].sort((x, y) => y.position - x.position).map((x: Role) => ({ id: x.id, name: x.name, members: x.members.size, staff: x.permissions.any(["Administrator", "ManageGuild", "ManageRoles", "BanMembers", "KickMembers", "ModerateMembers", "ManageMessages"]) || undefined, managed: x.managed || undefined, may_give: (mayGive.has(x.id) && !staffRole(x)) || undefined }));
+    }),
     make("audit_log", "Who changed what on the server lately.", z.object({ by: id.optional(), within_hours: z.number().int().min(1).max(1080).default(24), limit: z.number().int().min(1).max(50).default(30) }), async (a) => {
       if (!staff.permissions.has("ViewAuditLog")) return "The person asking may not see the audit log.";
       seen.messages = true;
@@ -605,7 +637,7 @@ export async function undo(bot: Bot, guild: Guild, staff: GuildMember, undoId: n
   const saved = stepList.safeParse(bot.store.takeUndo(guild.id, undoId));
   if (!saved.success) throw new UserError("That was undone already, or it's more than a day ago.");
   const steps = saved.data.map((s) => ({ name: s.name, args: ACTIONS[s.name]!.args.parse(s.args) }));
-  const r: Run = { bot, guild, staff, request: "Undo" };
+  const r: Run = { bot, guild, staff, request: "Undo", undo: true };
   const no = await refusals(r, steps);
   if (no.length) {
     bot.store.addUndo(guild.id, staff.id, saved.data);

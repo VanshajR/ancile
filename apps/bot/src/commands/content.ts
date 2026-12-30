@@ -9,7 +9,7 @@ import { confirm } from "../confirm.ts";
 import { errorText } from "../context.ts";
 import type { Command } from "../discord.ts";
 import { inputOf, rulesOf } from "../look.ts";
-import { given } from "./security.ts";
+import { checkGiveable, given } from "./security.ts";
 import { UserError, type CommandDef, type Context } from "./types.ts";
 
 const base = (name: string, about: string) =>
@@ -222,6 +222,7 @@ function aiView(i: Command, bot: Context): EmbedBuilder {
     { name: "Model", value: p ? `${bot.env.AI_MODEL}${bot.env.AI_PROVIDER === "openai" && bot.env.AI_BASE_URL ? ` at ${new URL(bot.env.AI_BASE_URL).host}` : ` (${bot.env.AI_PROVIDER})`}` : "None set up. Whoever runs this bot can add one in its .env file." },
     { name: "Mode", value: MODE[s.mode] }, { name: "Reads", value: SCAN[s.scan] },
     { name: "Does what staff ask when tagged", value: onOff(s.operator) },
+    { name: "Roles it may give", value: s.giveRoleIds.length ? s.giveRoleIds.map((r) => `<@&${r}>`).join(" ") : "None. It gives no roles when staff ask. Add one, such as a Muted role, with /ai roles." },
     { name: "Limits", value: `Timeouts up to ${s.maxTimeoutHours} hours. ${bot.store.tokensToday(i.guildId).toLocaleString("en")} of ${s.dailyTokens.toLocaleString("en")} tokens used today.` },
     { name: "Your rules", value: s.rules ? clip(escapeMarkdown(s.rules), 1000) : "None written. The AI then only goes by common sense: scams, hate, harassment, threats, sexual content and gore." },
   ).setFooter({ text: "The AI can never kick or ban. Threats, self-harm and anything about minors always go to people." });
@@ -238,6 +239,7 @@ const ai: CommandDef = {
         .addIntegerOption((o) => o.setName("max_timeout_hours").setDescription("Longest timeout it may lead to").setMinValue(1).setMaxValue(672))
         .addIntegerOption((o) => o.setName("daily_tokens").setDescription("Tokens per day. 0 = the AI does nothing").setMinValue(0).setMaxValue(100_000_000)))
     .addSubcommand((s) => s.setName("operator").setDescription("Whether staff can tag the bot and say what they want").addBooleanOption((o) => o.setName("enabled").setDescription("On or off").setRequired(true)))
+    .addSubcommand((s) => s.setName("roles").setDescription("Add or remove a role it may give when staff ask, such as a Muted role").addRoleOption((o) => o.setName("role").setDescription("Roles with staff permissions can't be added").setRequired(true)))
     .addSubcommand((s) => s.setName("test").setDescription("See what the AI thinks of a text. Nothing happens to anyone.").addStringOption((o) => o.setName("text").setDescription("The text").setMaxLength(2000).setRequired(true))) as SlashCommandBuilder,
   async run(i, bot) {
     needManage(i);
@@ -248,6 +250,15 @@ const ai: CommandDef = {
     if (sub === "rules") save({ rules: /^\s*none\s*$/i.test(i.options.getString("text", true)) ? "" : i.options.getString("text", true).trim() });
     if (sub === "limits") save(given(i, { max_timeout_hours: "maxTimeoutHours", daily_tokens: "dailyTokens" }));
     if (sub === "operator") save({ operator: i.options.getBoolean("enabled", true) });
+    if (sub === "roles") {
+      const list = bot.store.settings(i.guildId).ai.giveRoleIds;
+      const role = i.guild.roles.cache.get(i.options.getRole("role", true).id);
+      // Taking one off always works; adding one is checked like a role menu item.
+      if (!list.includes(role?.id ?? "")) checkGiveable(i, role);
+      const next = toggle(list, role!.id);
+      if (next.length > 25) throw new UserError("That list is full.");
+      save({ giveRoleIds: next });
+    }
     if (sub === "test") {
       const p = bot.services.judge;
       if (!p) throw new UserError("No AI model is set up.");

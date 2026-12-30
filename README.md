@@ -117,9 +117,11 @@ Set `AI_PROVIDER`, `AI_MODEL` and `AI_API_KEY` in `.env`.
 | Anthropic | `anthropic` | | `claude-opus-5-6`, or the much cheaper `claude-haiku-5-5` |
 | Your own computer (Ollama) | `openai` | `http://localhost:11434/v1` | the name of a model you have pulled |
 | OpenAI, OpenRouter, Groq, vLLM, LM Studio | `openai` | their address ending in `/v1` | a model they offer |
+| Cloudflare Workers AI (free daily allowance) | `openai` | `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1` | for example `@cf/google/gemma-4-26b-a4b-it`; the key is a Workers AI token |
 
 In Docker, a model on the same computer is at `http://host.docker.internal:11434/v1` (Windows and Mac).
-`AI_OPERATOR_MODEL` can be a stronger model for doing what staff ask. `npm run eval` tries your models on labelled messages
+`AI_OPERATOR_MODEL` can be a stronger model for doing what staff ask, and `AI_OPERATOR_PROVIDER`, `AI_OPERATOR_BASE_URL` and
+`AI_OPERATOR_API_KEY` can put it on another service. `npm run eval` tries your models on labelled messages
 and on staff requests with a planted trick, before you trust them. Each server has a daily token limit (`/ai limits`).
 
 ## What it can't do

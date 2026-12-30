@@ -335,6 +335,7 @@ function ai(g) {
       number(d, "ai.maxTimeoutHours", "Longest timeout it may give (hours)", null, 1, 672),
       number(d, "ai.dailyTokens", "Daily budget (tokens)", "When it's used up, the AI waits until tomorrow. Commands keep working.", 0, 100000000),
       toggle(d, "ai.operator", "Staff can tag the bot and ask", "For example: \"@Ancile time out everyone who posted that link\". Who may ask is set under Staff levels."),
+      picks(d, "ai.giveRoleIds", "Roles it may give when staff ask", "For example a Muted role. It gives no other roles, and never one with staff permissions.", g.roles, "role"),
     ),
   ]);
 }

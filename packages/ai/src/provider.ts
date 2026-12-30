@@ -92,6 +92,8 @@ export function openAiCompatible(o: ProviderOptions): Provider {
       const images = o.vision ? (q.images ?? []) : [];
       const body = {
         model: o.model,
+        // Cloudflare Workers AI stops every answer at 256 tokens unless asked for more; thinking models use them all up.
+        ...(new URL(url).hostname === "api.cloudflare.com" && { max_tokens: MAX_TOKENS }),
         messages: [
           { role: "system", content: q.system },
           { role: "user", content: images.length ? [...images.map((d) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${d}` } })), { type: "text", text: q.text }] : q.text },
@@ -112,6 +114,8 @@ export function openAiCompatible(o: ProviderOptions): Provider {
         if (!res.ok) throw new Error(`AI service answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
         const r = chatReply.parse(await res.json());
         const c = r.choices[0]!;
+        // gpt-oss on Workers AI sometimes thinks, then stops without writing anything. Asking again almost always works.
+        if (c.finish_reason === "stop" && !c.message.content && attempt < 2) continue;
         // Some local servers don't count. Four characters a token is close enough for a daily limit.
         const tokens = r.usage?.total_tokens ?? Math.ceil((q.system.length + q.text.length + (c.message.content?.length ?? 0)) / 4) + images.length * 1000;
         if (c.finish_reason === "length" || c.finish_reason === "content_filter" || !c.message.content) throw new NoAnswer(`the model stopped: ${c.finish_reason ?? "no text"}`, tokens);

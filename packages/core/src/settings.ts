@@ -49,6 +49,8 @@ export const settingsSchema = z.object({
       maxTimeoutHours: z.number().int().min(1).max(672).default(24),
       dailyTokens: z.number().int().min(0).max(100_000_000).default(500_000),
       operator: z.boolean().default(true),
+      /** The only roles it gives people when staff ask, such as a Muted role. Never one with staff permissions. */
+      giveRoleIds: z.array(snowflake).max(25).default([]),
     })
     .prefault({}),
   access: accessSchema,

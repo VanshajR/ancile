@@ -331,8 +331,32 @@ test("tag: bans, many people and strong roles need a yes; Administrator is never
   assert.match((await refusals({ ...r, staff: w.admin }, [step("delete_role", { role: "40002" })]))[0]!, /level with or above/);
 });
 
+test("tag: it gives only roles listed with /ai roles, never staff ones; menus can't offer staff or verification roles; Undo gives back", async () => {
+  const w = world();
+  const step = (name: string, args: object) => ({ name, args: ACTIONS[name]!.args.parse(args) });
+  const r = { bot: w.bot, guild: w.guild, staff: w.owner, request: "x" };
+  const give = (role: string, rr: object = r) => refusals(rr as any, [step("give_role", { role, users: ["20004"] })]);
+  // Nothing listed: no role is given, even a harmless one.
+  assert.match((await give("40004"))[0]!, /only give roles listed with \/ai roles/);
+  w.store.saveSettings(w.guild.id, { ai: { giveRoleIds: ["40004", "40003"] } } as any);
+  assert.deepEqual(await give("40004"), []);
+  // A listed role with staff permissions is still refused.
+  assert.match((await give("40003"))[0]!, /staff permissions/);
+  assert.match((await give("40005"))[0]!, /isn't one/);
+  // Taking a role away isn't limited, and Undo may give back what was taken.
+  assert.deepEqual(await refusals(r, [step("take_role", { role: "40005", users: ["20004"] })]), []);
+  assert.deepEqual(await give("40005", { ...r, undo: true }), []);
+  assert.match((await give("40002", { ...r, undo: true }))[0]!, /Administrator/);
+  const menu = (roleId: string) => refusals(r, [step("role_menu", { channel: "50001", menu: menuSchema.parse({ title: "x", items: [{ roleId, label: "x", emoji: null }] }) })]);
+  assert.match((await menu("40003"))[0]!, /staff permissions/);
+  w.store.saveSettings(w.guild.id, { verifyRoleId: "40005" });
+  assert.match((await menu("40005"))[0]!, /verification role/);
+  assert.deepEqual(await menu("40004"), []);
+});
+
 test("tag: every action checks the asker's rights", async () => {
   const w = world();
+  w.store.saveSettings(w.guild.id, { ai: { giveRoleIds: ["40004"] } } as any);
   const args: Record<string, object> = {
     delete_messages: { messages: [{ channel: "50001", id: "60001" }] }, slowmode: { channel: "50001", seconds: 1 }, lock: { channel: "50001" }, unlock: { channel: "50001" }, create_channel: { name: "x" },
     edit_channel: { channel: "50001", name: "y" }, delete_channel: { channel: "50001" }, channel_access: { channel: "50001", role: "10000", send: "deny" }, create_role: { name: "x" }, delete_role: { role: "40005" },

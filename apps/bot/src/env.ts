@@ -16,6 +16,10 @@ const schema = z.object({
   AI_API_KEY: optional(z.string().default("")),
   AI_MODEL: optional(z.string().optional()),
   AI_OPERATOR_MODEL: optional(z.string().optional()),
+  /** The operator can use another service than the judge. Each one left empty means the same as for the judge. */
+  AI_OPERATOR_PROVIDER: optional(z.enum(["anthropic", "openai"], { error: "must be anthropic or openai" }).optional()),
+  AI_OPERATOR_BASE_URL: optional(z.url().optional()),
+  AI_OPERATOR_API_KEY: optional(z.string().optional()),
   AI_VISION: optional(z.enum(["true", "false"], { error: "must be true or false" }).default("true")),
   OPENAI_MODERATION_KEY: optional(z.string().optional()),
   SCAM_LIST: optional(z.enum(["on", "off"], { error: "must be on or off" }).default("on")),
