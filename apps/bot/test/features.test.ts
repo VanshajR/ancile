@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AuditLogEvent, Collection, PermissionsBitField } from "discord.js";
 import sharp from "sharp";
+import { alertStaff, ensureChannels } from "../src/alerts.ts";
 import { saveBackup } from "../src/backup.ts";
 import { drawCode, makeCode } from "../src/captcha.ts";
 import { settleReview } from "../src/cards.ts";
@@ -503,7 +504,9 @@ test("nuke: a hacked admin is stopped, and channels and roles come back with the
     assert.ok(c.permissionOverwrites.cache.get(gamer.id)?.deny.has("ViewChannel"), "the rule points at the new role");
   }
   assert.deepEqual(w.store.quarantine(w.guild.id, w.admin.id), ["40002"]);
-  assert.ok(w.posts.some((p) => p.to === "dm 20000"), "the owner is told");
+  // No channel was set up: the bot makes its own and pings the owner there, never a DM.
+  assert.ok(w.posts.some((p) => p.body.content === "<@20000>" && !p.to.startsWith("dm")), "the owner is pinged in the flags channel");
+  assert.ok(!w.posts.some((p) => p.to.startsWith("dm 20000")), "no DM to the owner");
 });
 
 test("nuke: late acts are repaired in one go, and what survived gets its place and rights back", async () => {
@@ -610,4 +613,24 @@ test("levels: each planned step is checked, so the AI can't reach past the asker
   const r = { bot: w.bot, guild: w.guild, staff: w.mod, request: "x" };
   assert.deepEqual(await refusals(r, [step("warn", { users: ["20004"] })]), []);
   assert.match((await refusals(r, [step("kick", { users: ["20004"] })]))[0]!, /Senior/);
+});
+
+test("channels: a server gets staff-only ancile-logs and ancile-flags once; alerts go there, not to DMs", async () => {
+  const w = world();
+  w.store.saveSettings(w.guild.id, { logChannelId: null, alertChannelId: null });
+  await ensureChannels(w.bot, w.guild);
+  const s = w.store.settings(w.guild.id);
+  const logs = w.guild.channels.cache.get(s.logChannelId!) as any;
+  const flags = w.guild.channels.cache.get(s.alertChannelId!) as any;
+  assert.deepEqual([logs?.name, flags?.name], ["ancile-logs", "ancile-flags"]);
+  for (const c of [logs, flags]) {
+    assert.ok(c.permissionOverwrites.cache.get(w.guild.id).deny.has("ViewChannel"), "members can't see it");
+    assert.ok(c.permissionOverwrites.cache.get("40003").allow.has("ViewChannel"), "mods can");
+    assert.ok(!c.permissionOverwrites.cache.has("40004"), "an ordinary role isn't added");
+  }
+  await ensureChannels(w.bot, w.guild);
+  assert.equal(w.did.filter((d) => d.startsWith("create channel")).length, 2, "made once");
+  await alertStaff(w.bot, w.guild, { embeds: [] });
+  assert.equal(w.posts.at(-1)!.to, flags.id);
+  assert.ok(!w.posts.some((p) => p.to.startsWith("dm")));
 });

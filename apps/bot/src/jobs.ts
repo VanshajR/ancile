@@ -1,6 +1,6 @@
 import type { ActionKind } from "@ancile/core";
 import { EmbedBuilder, type Guild } from "discord.js";
-import { alertStaff, BLUE } from "./alerts.ts";
+import { alertStaff, BLUE, ensureChannels } from "./alerts.ts";
 import { saveBackup } from "./backup.ts";
 import { errorText, type Bot } from "./context.ts";
 import { banPort, caseTitle } from "./discord.ts";
@@ -14,6 +14,7 @@ const BACKUP_EVERY = 12 * HOUR;
 
 /** Keeps invites known (to tell our own from others) and makes the scheduled backup when it is due. */
 export async function careFor(bot: Bot, guild: Guild): Promise<void> {
+  await ensureChannels(bot, guild);
   await guild.invites.fetch().catch(() => undefined);
   if (guild.features.includes("VANITY_URL")) await guild.fetchVanityData().catch(() => undefined);
   if (!bot.store.settings(guild.id).backups.enabled) return;
