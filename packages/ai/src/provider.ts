@@ -26,8 +26,14 @@ export class NoAnswer extends Error {
   }
 }
 
-/** The service takes no more questions for the moment. */
-export class AiBusy extends Error {}
+/** The service takes no more questions for the moment, or for the rest of the day. */
+export class AiBusy extends Error {
+  readonly allDay: boolean;
+  constructor(why: string, allDay = false) {
+    super(why);
+    this.allDay = allDay;
+  }
+}
 
 /** One question, one answer. All of Ancile's AI features need no more than this, so any model can be plugged in. */
 export interface Provider {
@@ -111,13 +117,15 @@ export function openAiCompatible(o: ProviderOptions): Provider {
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
+        const refusal = res.ok ? "" : (await res.text()).slice(0, 300);
+        // Workers AI's free allowance comes back at midnight UTC. Waiting a few seconds doesn't help.
+        if (res.status === 429 && /daily free allocation/i.test(refusal)) throw new AiBusy(`AI service answered 429: ${refusal}`, true);
         if ((res.status === 429 || res.status >= 500) && attempt < 2) {
-          await res.body?.cancel();
           await new Promise((r) => setTimeout(r, Math.min(q.patient ? 60 : 10, Number(res.headers.get("retry-after")) || 2 ** attempt) * 1000));
           continue;
         }
-        if (res.status === 429) throw new AiBusy(`AI service answered 429: ${(await res.text()).slice(0, 200)}`);
-        if (!res.ok) throw new Error(`AI service answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+        if (res.status === 429) throw new AiBusy(`AI service answered 429: ${refusal}`);
+        if (!res.ok) throw new Error(`AI service answered ${res.status}: ${refusal}`);
         const r = chatReply.parse(await res.json());
         const c = r.choices[0]!;
         // gpt-oss on Workers AI sometimes thinks, then stops without writing anything. Asking again almost always works.
@@ -127,6 +135,30 @@ export function openAiCompatible(o: ProviderOptions): Provider {
         if (c.finish_reason === "length" || c.finish_reason === "content_filter" || !c.message.content) throw new NoAnswer(`the model stopped: ${c.finish_reason ?? "no text"}`, tokens);
         return { text: c.message.content, tokens };
       }
+    },
+  };
+}
+
+/** Asks the second service while the first is at its limit or fails. A question the first declined is not asked again. */
+export function withBackup(first: Provider, second: Provider, now: () => number = Date.now): Provider {
+  let restUntil = 0;
+  const most = Math.min(first.maxImages ?? Infinity, second.maxImages ?? Infinity);
+  return {
+    name: first.name,
+    sees: first.sees && second.sees,
+    ...(most < Infinity && { maxImages: most }),
+    async ask(q) {
+      if (now() >= restUntil) {
+        try {
+          return await first.ask(q);
+        } catch (e) {
+          if (e instanceof NoAnswer) throw e;
+          const day = 86_400_000;
+          restUntil = e instanceof AiBusy && e.allDay ? (Math.floor(now() / day) + 1) * day : now() + 60_000;
+          console.error(`AI: ${first.name} failed, using ${second.name} until ${new Date(restUntil).toISOString()}:`, e instanceof Error ? e.message : e);
+        }
+      }
+      return second.ask(q);
     },
   };
 }

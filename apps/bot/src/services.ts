@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { anthropic, moderationFlags, NoAnswer, openAiCompatible, type Provider } from "@ancile/ai";
+import { anthropic, moderationFlags, NoAnswer, openAiCompatible, withBackup, type Provider } from "@ancile/ai";
 import type { Store } from "@ancile/db";
 import type { FileReport } from "../../inspector/src/file.ts";
 import type { LinkReport } from "../../inspector/src/link.ts";
@@ -83,6 +83,15 @@ export class ScamList {
   }
 }
 
+/** Where questions go, for people to read: the company or the address. */
+export function aiPlaces(env: Env): { judge: string; operator: string } {
+  const place = (kind: Env["AI_PROVIDER"], url?: string) => (url ? new URL(url).host : kind === "anthropic" ? "Anthropic" : "OpenAI");
+  const first = place(env.AI_PROVIDER, env.AI_BASE_URL);
+  const backup = env.AI_BACKUP_PROVIDER && env.AI_BACKUP_MODEL ? place(env.AI_BACKUP_PROVIDER, env.AI_BACKUP_BASE_URL) : first;
+  const own = env.AI_OPERATOR_PROVIDER || env.AI_OPERATOR_BASE_URL;
+  return { judge: backup === first ? first : `${first}, or ${backup} when that is busy`, operator: own ? place(env.AI_OPERATOR_PROVIDER ?? env.AI_PROVIDER, env.AI_OPERATOR_BASE_URL ?? env.AI_BASE_URL) : first };
+}
+
 export class Services {
   readonly scams = new ScamList();
   readonly judge: Provider | null;
@@ -102,7 +111,10 @@ export class Services {
       const o = { model, apiKey, vision: env.AI_VISION === "true", ...(baseUrl && { baseUrl }) };
       return kind === "anthropic" ? anthropic(o) : openAiCompatible(o);
     };
-    this.judge = providers ? providers.judge : make(env.AI_MODEL);
+    const first = make(env.AI_MODEL);
+    // Its own address and key only: the first service's key is never sent to the backup.
+    const backup = env.AI_BACKUP_PROVIDER ? make(env.AI_BACKUP_MODEL, env.AI_BACKUP_PROVIDER, env.AI_BACKUP_API_KEY, env.AI_BACKUP_BASE_URL ?? "") : null;
+    this.judge = providers ? providers.judge : first && backup ? withBackup(first, backup) : first;
     // A separate service for the operator only when one is named; its address and key then belong to it alone.
     const own = Boolean(env.AI_OPERATOR_PROVIDER || env.AI_OPERATOR_BASE_URL);
     this.operator = providers

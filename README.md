@@ -133,7 +133,9 @@ Set `AI_PROVIDER`, `AI_MODEL` and `AI_API_KEY` in `.env`.
 
 In Docker, a model on the same computer is at `http://host.docker.internal:11434/v1` (Windows and Mac).
 `AI_OPERATOR_MODEL` can be a stronger model for doing what staff ask, and `AI_OPERATOR_PROVIDER`, `AI_OPERATOR_BASE_URL` and
-`AI_OPERATOR_API_KEY` can put it on another service. `npm run eval` tries your models on labelled messages
+`AI_OPERATOR_API_KEY` can put it on another service. `AI_BACKUP_PROVIDER`,
+`AI_BACKUP_MODEL`, `AI_BACKUP_BASE_URL` and `AI_BACKUP_API_KEY` name a second service that judges messages while the first is
+at its limit or fails, for example when a free daily allowance is used up. `npm run eval` tries your models on labelled messages
 and on staff requests with a planted trick, before you trust them. Each server has a daily token limit (`/ai limits`).
 
 ## What it can't do

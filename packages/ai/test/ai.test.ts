@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { z } from "zod";
-import { AiBusy, anthropic, askJson, findJson, judge, NoAnswer, openAiCompatible, plan, writeRule, type Provider, type Question } from "../src/index.ts";
+import { AiBusy, anthropic, askJson, findJson, judge, NoAnswer, openAiCompatible, plan, withBackup, writeRule, type Provider, type Question } from "../src/index.ts";
 
 function fake(...answers: string[]): Provider & { asked: Question[] } {
   const asked: Question[] = [];
@@ -133,4 +133,40 @@ test("a service at its limit is waited for when someone is waiting, and then nam
     globalThis.fetch = real;
     globalThis.setTimeout = realTimer;
   }
+});
+
+test("a free allowance that is used up is not waited for", async () => {
+  let hits = 0;
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => (hits++, new Response("you have used up your daily free allocation of 10,000 neurons", { status: 429 }))) as typeof fetch;
+  try {
+    const p = openAiCompatible({ model: "m", apiKey: "k", baseUrl: "https://ai.test/v1", vision: false });
+    await assert.rejects(p.ask({ system: "", text: "" }), (e) => e instanceof AiBusy && e.allDay);
+    assert.equal(hits, 1);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("backup: takes over for a minute or until midnight UTC, but never for a question the first declined", async () => {
+  let now = Date.UTC(2027, 0, 1, 22);
+  let hits = 0;
+  let trouble: Error | null = null;
+  const first: Provider = { name: "first", sees: true, ask: async () => { hits++; if (trouble) throw trouble; return { text: "first", tokens: 1 }; } };
+  const p = withBackup(first, { ...fake("second"), maxImages: 3 }, () => now);
+  assert.equal(p.maxImages, 3);
+  const ask = async () => (await p.ask({ system: "", text: "" })).text;
+  assert.equal(await ask(), "first");
+  trouble = new NoAnswer("no");
+  await assert.rejects(ask(), NoAnswer);
+  trouble = new Error("down");
+  assert.deepEqual([await ask(), await ask(), hits], ["second", "second", 3]);
+  now += 60_000;
+  trouble = new AiBusy("used up", true);
+  assert.equal(await ask(), "second");
+  trouble = null;
+  now = Date.UTC(2027, 0, 1, 23, 59);
+  assert.equal(await ask(), "second");
+  now = Date.UTC(2027, 0, 2);
+  assert.equal(await ask(), "first");
 });

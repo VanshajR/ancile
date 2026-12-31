@@ -5,6 +5,7 @@ import {
 import { caseTitle } from "../discord.ts";
 import { menuSchema, postMenu, readItems } from "../menus.ts";
 import { reportForm } from "../reports.ts";
+import { aiPlaces } from "../services.ts";
 import { stealMenu } from "./steal.ts";
 import { UserError, type CommandDef, type MenuCommandDef } from "./types.ts";
 
@@ -78,13 +79,13 @@ const privacy: CommandDef = {
     const s = bot.store.settings(i.guildId).ai;
     const { env, services } = bot;
     const reads = services.judge && s.mode !== "off";
-    const where = env.AI_PROVIDER === "anthropic" ? "Anthropic" : env.AI_BASE_URL ? new URL(env.AI_BASE_URL).host : "OpenAI";
+    const where = aiPlaces(env);
     const what = { reports: "messages that are reported", suspicious: "messages that are reported or look suspicious", all: "every message in channels it can see" }[s.scan];
     await i.editReply([
       "**Reads:** messages in channels it can see, to check them for spam, scams and this server's rules.",
       "**Keeps:** staff actions with their reasons, staff notes, reports, and which roles people have (in backups). Ordinary messages aren't stored. The text of a removed message is kept for 30 days so that staff can judge an appeal. Texts staff have judged are kept as examples for the AI.",
-      reads ? `**Sends to an AI (${where}):** ${what}, with up to 8 messages before them, user names and pictures.` : "**AI:** doesn't read messages on this server.",
-      services.operator && s.operator ? `When staff ask the bot to do something, what it looks up for that also goes to the AI (${where}).` : "",
+      reads ? `**Sends to an AI (${where.judge}):** ${what}, with up to 8 messages before them, user names and pictures.` : "**AI:** doesn't read messages on this server.",
+      services.operator && s.operator ? `When staff ask the bot to do something, what it looks up for that also goes to an AI (${where.operator}).` : "",
       env.OPENAI_MODERATION_KEY && reads ? "Message texts and pictures are also checked by OpenAI's moderation service." : "",
       services.inspects && bot.store.settings(i.guildId).automod.followLinks ? "**Opens links** to see where they lead. The site sees the bot's address, not yours." : "",
       "**Your data:** see your record with /why. To have it erased, ask an administrator to use /case erase.",

@@ -20,6 +20,11 @@ const schema = z.object({
   AI_OPERATOR_PROVIDER: optional(z.enum(["anthropic", "openai"], { error: "must be anthropic or openai" }).optional()),
   AI_OPERATOR_BASE_URL: optional(z.url().optional()),
   AI_OPERATOR_API_KEY: optional(z.string().optional()),
+  /** Judges messages while the first service is at its limit or fails. Off unless a provider and a model are set. */
+  AI_BACKUP_PROVIDER: optional(z.enum(["anthropic", "openai"], { error: "must be anthropic or openai" }).optional()),
+  AI_BACKUP_BASE_URL: optional(z.url().optional()),
+  AI_BACKUP_API_KEY: optional(z.string().default("")),
+  AI_BACKUP_MODEL: optional(z.string().optional()),
   AI_VISION: optional(z.enum(["true", "false"], { error: "must be true or false" }).default("true")),
   OPENAI_MODERATION_KEY: optional(z.string().optional()),
   SCAM_LIST: optional(z.enum(["on", "off"], { error: "must be on or off" }).default("on")),
